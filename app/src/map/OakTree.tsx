@@ -6,11 +6,15 @@ import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { GitBranch, Maximize2, MicOff, Minus, MoveHorizontal, Plus, Route as RouteIcon } from "lucide-react";
 import { useMemo, useState } from "react";
+import { walkthroughs as definitions } from "../../../content/walkthroughs/index.ts";
 import { useAlbum } from "../lib/queries.ts";
+import { useUnlockedSet } from "../lib/unlocked.ts";
 import { useHotkeys } from "../ui/keys/KeymapProvider.tsx";
 import { Button, buttonClass, IconButton } from "../ui/kit/Button.tsx";
 import { EmptyState } from "../ui/kit/basics.tsx";
 import { ErrorState, LoadingState } from "../ui/kit/QueryState.tsx";
+import { hasWalkthroughFiles, useWalkthroughs } from "../walkthrough/queries.ts";
+import { WalkthroughPanel } from "../walkthrough/WalkthroughPanel.tsx";
 import { IllustratedOakMap as OakMap } from "./illustrated/index.ts";
 import { LeafSwatch } from "./Leaf.tsx";
 import { NodePanel } from "./NodePanel.tsx";
@@ -168,6 +172,22 @@ function TreeBody({
 >) {
   const { graph, layout, states, next } = model;
   const album = useAlbum();
+  const walkthroughQuery = useWalkthroughs();
+  const { unlocked } = useUnlockedSet();
+  const completedLessons = useMemo(
+    () => new Set([...model.lessonStatus].filter(([, status]) => status === "completed").map(([id]) => id)),
+    [model.lessonStatus],
+  );
+  const walkthroughs = useMemo(
+    () =>
+      definitions.flatMap((def) => {
+        const status = walkthroughQuery.data?.find((row) => row.id === def.id);
+        return status && hasWalkthroughFiles(status, def)
+          ? [{ def, status, id: def.id, title: def.title }]
+          : [];
+      }),
+    [walkthroughQuery.data],
+  );
   // Acorns: released capstones where their unit grows; B-sides (no capstone) on the ground, oldest first.
   const released = useMemo(
     () =>
@@ -178,16 +198,20 @@ function TreeBody({
   );
   // A leaf glints for 48 hours after the server first saw it introduced (`introducedAt`), never from `updatedAt`.
   const fresh = useMemo(() => newlyLearned([...states.values()], Date.now()), [states]);
-  const [selected, setSelected] = useState<string | null>(leaf && model.layout.byId.has(leaf) ? leaf : null);
+  const [selected, setSelected] = useState<{ kind: "leaf" | "walkthrough"; id: string } | null>(
+    leaf && model.layout.byId.has(leaf) ? { kind: "leaf", id: leaf } : null,
+  );
   const [showNext, setShowNext] = useState(true);
   const [command, setCommand] = useState<MapCommand | null>(null);
   const send = (kind: MapCommand["kind"], id?: string) =>
     setCommand(id === undefined ? { kind, seq: ++commandSeq } : { kind, id, seq: ++commandSeq });
   const firstNext = next.targets[0] ?? null;
-  const initialId = selected ?? firstNext ?? layout.nodes[0]?.id ?? null;
-  const node = selected ? graph.nodes.find((n) => n.id === selected) : undefined;
+  const initialId = selected?.id ?? firstNext ?? layout.nodes[0]?.id ?? null;
+  const node = selected?.kind === "leaf" ? graph.nodes.find((n) => n.id === selected.id) : undefined;
+  const walkthrough =
+    selected?.kind === "walkthrough" ? walkthroughs.find((w) => w.id === selected.id) : undefined;
   const close = () => {
-    const id = selected;
+    const id = selected?.id;
     const from = document.activeElement;
     setSelected(null);
     // Focus goes back to the leaf on the next frame — unless the learner has moved it since (a fast key after Esc,
@@ -385,43 +409,56 @@ function TreeBody({
           states={states}
           next={next}
           showNext={showNext}
-          selectedId={selected}
-          panelOpen={node !== undefined}
-          onSelect={setSelected}
+          selectedId={selected?.id ?? null}
+          panelOpen={node !== undefined || walkthrough !== undefined}
+          onSelect={(id) => setSelected({ kind: "leaf", id })}
+          walkthroughs={walkthroughs}
+          onSelectWalkthrough={(id) => setSelected({ kind: "walkthrough", id })}
           onClose={close}
           command={command}
           unitProgress={model.units}
           openUnits={model.openUnits}
           initialId={initialId}
         />
-        {node && (
+        {(node || walkthrough) && (
           <div
             className="absolute top-px right-px bottom-px z-20 overflow-hidden rounded-r-card"
             style={{ width: PANEL_WIDTH }}
           >
-            <NodePanel
-              node={node}
-              state={states.get(node.id)}
-              states={states}
-              graph={graph}
-              families={families}
-              cards={cards}
-              {...(familyStates ? { familyStates } : {})}
-              lessonStatus={model.lessonStatus}
-              lessonTitle={model.lessonTitle}
-              authored={model.authored}
-              reviveSec={model.reviveSec}
-              quiet={model.quiet}
-              isNext={next.targets.includes(node.id)}
-              // The open branch this leaf's unit grows on (a core unit never is one); the panel names the leaf's
-              // lesson when it is written, else says the track's own line.
-              branch={model.openUnits.get(node.unit) ?? null}
-              onSelect={(id) => {
-                setSelected(id);
-                send("focus", id);
-              }}
-              onClose={close}
-            />
+            {walkthrough ? (
+              <WalkthroughPanel
+                key={walkthrough.id}
+                def={walkthrough.def}
+                status={walkthrough.status}
+                unlocked={unlocked}
+                completedLessons={completedLessons}
+                onClose={close}
+              />
+            ) : node ? (
+              <NodePanel
+                node={node}
+                state={states.get(node.id)}
+                states={states}
+                graph={graph}
+                families={families}
+                cards={cards}
+                {...(familyStates ? { familyStates } : {})}
+                lessonStatus={model.lessonStatus}
+                lessonTitle={model.lessonTitle}
+                authored={model.authored}
+                reviveSec={model.reviveSec}
+                quiet={model.quiet}
+                isNext={next.targets.includes(node.id)}
+                // The open branch this leaf's unit grows on (a core unit never is one); the panel names the leaf's
+                // lesson when it is written, else says the track's own line.
+                branch={model.openUnits.get(node.unit) ?? null}
+                onSelect={(id) => {
+                  setSelected({ kind: "leaf", id });
+                  send("focus", id);
+                }}
+                onClose={close}
+              />
+            ) : null}
           </div>
         )}
       </div>

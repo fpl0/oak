@@ -1,5 +1,10 @@
 // Authored unit anchors, computed teaching-order leaves and region-owned twigs. No DOM or learner state.
-import { OAK_ANCHORS, OAK_CAPSTONE_UNITS, type OakLimb } from "../../../../content/oak.layout.ts";
+import {
+  OAK_ANCHORS,
+  OAK_CAPSTONE_UNITS,
+  OAK_WALKTHROUGH_UNITS,
+  type OakLimb,
+} from "../../../../content/oak.layout.ts";
 import { REGION_ORDER } from "../../lib/content-model.ts";
 import type { MapGraph, MapNode, Region } from "../graph.ts";
 import type { MapEdge } from "../layout.ts";
@@ -33,7 +38,13 @@ export interface AcornPosition {
   y: number;
   stem: string;
 }
+export interface WalkthroughPosition {
+  id: string;
+  x: number;
+  y: number;
+}
 export interface TreeLayout {
+  walkthroughs: WalkthroughPosition[];
   width: number;
   height: number;
   nodes: TreeLeaf[];
@@ -143,7 +154,10 @@ function joinOnLimb(hint: Point, limb: OakLimb, branches: readonly TreeBranch[])
   return closest;
 }
 
-export function layoutIllustratedOak(graph: MapGraph): TreeLayout {
+export function layoutIllustratedOak(
+  graph: MapGraph,
+  walkthroughUnits: Readonly<Record<string, string>> = OAK_WALKTHROUGH_UNITS,
+): TreeLayout {
   const nodes: TreeLeaf[] = [];
   const branches = wood();
   const groups = new Map<string, MapNode[]>();
@@ -257,8 +271,33 @@ export function layoutIllustratedOak(graph: MapGraph): TreeLayout {
     occupied.push(box);
     fallen.push({ x, y, angle: round(((fallen.length * 47) % 70) - 35) });
   }
+  // Allocate last: these boxes can never displace a leaf, capstone or fallen acorn.
+  const walkthroughs = Object.entries(walkthroughUnits).flatMap(([id, unit]) => {
+    const anchor = OAK_ANCHORS[unit];
+    if (!anchor) throw new Error(`The Oak needs an authored anchor for walkthrough ${id}`);
+    if (!groups.has(unit)) return [];
+    for (const distance of [60, 84, 108, 132])
+      for (const side of [-1, 1])
+        for (const offset of [0, -48, 48, -96, 96]) {
+          const x = round(anchor.start[0] + offset);
+          const y = round(anchor.start[1] + side * distance);
+          const box = { x: x - 24, y: y - 24, w: 48, h: 48 };
+          if (
+            box.x < 24 ||
+            box.y < 24 ||
+            box.x + box.w > 1576 ||
+            box.y + box.h > 976 ||
+            occupied.some((other) => overlaps(box, other))
+          )
+            continue;
+          occupied.push(box);
+          return [{ id, x, y }];
+        }
+    throw new Error(`The Oak needs room for walkthrough ${id}`);
+  });
   return {
     ...TREE_SIZE,
+    walkthroughs,
     nodes,
     byId,
     branches,
