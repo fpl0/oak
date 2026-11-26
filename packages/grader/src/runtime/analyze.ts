@@ -30,7 +30,7 @@ import { captureInto } from "./console.ts";
 import { errorMessage, GraderError } from "./errors.ts";
 import { type Evaluated, evaluateCode, periodOfEvents, type QuerySource, queryCycles } from "./evaluate.ts";
 import { FUEL, startFuel, stopFuel } from "./fuel.ts";
-import { DEFAULT_CPS, ensureRealm, R, restoreRealm, TRACK_KEY } from "./realm.ts";
+import { DEFAULT_CPS, ensureRealm, R, restoreRealm, setRealmBase, TRACK_KEY } from "./realm.ts";
 import { core, type Hap, type Pat, tonal } from "./strudel.ts";
 
 /**
@@ -83,6 +83,17 @@ function failure(error: GraderError, logs: LogLine[], lint: LintResult | null, t
 async function evaluateOnce(code: string, opts: EvalOptions): Promise<EvalResult> {
   const t0 = performance.now();
   await ensureRealm();
+  // Every request names its base: a walkthrough's prelude, or none (Oak's own realm).
+  try {
+    await setRealmBase(opts.prelude ?? null);
+  } catch (e) {
+    return failure(
+      new GraderError("eval", `the walkthrough's helper script: ${errorMessage(e)}`),
+      [],
+      null,
+      t0,
+    );
+  }
   const limits = MODE_LIMITS[opts.mode];
   const hapCap = Math.max(1, Math.floor(opts.hapCap ?? limits.hapCap));
   const fuel = opts.fuel ?? defaultFuel(hapCap) + songFuel(opts.song, limits.maxBars);

@@ -174,6 +174,12 @@ export interface EvalOptions {
    */
   song?: SongBandWire;
   meter?: MeterId;
+  /**
+   * A walkthrough's prelude (spec 2026-11-26-walkthroughs-design §5.4; `walkthroughPrelude` in @oak/strudel): the
+   * realm this request starts from is Oak's plus the creator's helper script, evaluated once per distinct prelude.
+   * Absent: Oak's own realm.
+   */
+  prelude?: string;
 }
 
 export interface EvalSuccess {

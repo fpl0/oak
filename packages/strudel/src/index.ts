@@ -23,6 +23,7 @@ import { createStore } from "./store.ts";
 import { createTransport } from "./transport.ts";
 import type { AudioState, EditorHandle, OakStrudel, OakStrudelOptions, StrudelLog } from "./types.ts";
 import { createUiSoundBus } from "./ui-sounds.ts";
+import { setWalkthroughPrebake } from "./walkthrough-scope.ts";
 
 // The Band code a plain Band plays (key and form follow, register fold), for paths outside the adapter (the
 // Workbench analysis), and the one preparation every path shares (unit songs: spec §5.2).
@@ -96,6 +97,15 @@ export { soundsIn } from "./sounds-in.ts";
 export * from "./types.ts";
 // The pinned Strudel `main` commit Oak is built on (scripts/strudel/pin.json).
 export { STRUDEL_PIN, type StrudelPin } from "./version.ts";
+// Walkthroughs (spec 2026-11-26-walkthroughs-design §5.4): the video's packs and helper script on top of Oak's pack.
+export {
+  enterWalkthroughScope,
+  scopeFingerprint,
+  storedSamplePath,
+  type WalkthroughScopeSpec,
+  walkthroughFileUrl,
+  walkthroughPrelude,
+} from "./walkthrough-scope.ts";
 export { LIMITER, limiterMakeupDb };
 
 /** Strudel's CodeMirror settings as Oak sets them, in FULL, before the first mirror (docs/spikes.md s2). */
@@ -200,6 +210,9 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
   };
   const ready = prebakeOnce().then(() => undefined);
   ready.catch((err) => console.error("[oak] prebake failed", err));
+  // A walkthrough's scope loads on top of Oak's pack, never before it.
+  setWalkthroughPrebake(prebakeOnce);
+  cleanups.push(() => setWalkthroughPrebake(null));
 
   // --- unlock --------------------------------------------------------------------------------------
   const mapState = (): AudioState => {

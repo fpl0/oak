@@ -102,7 +102,7 @@ export const STRICT_MEMBER_NAMES: ReadonlySet<string> = new Set(
 );
 
 /** Is this Identifier a reference or binding (not a property name after `.` or an object key)? */
-function isReference(node: AstNode, parent: AstNode | undefined): boolean {
+export function isReference(node: AstNode, parent: AstNode | undefined): boolean {
   if (!parent) return true;
   if (parent.type === "MemberExpression" && parent.property === node && !parent.computed) return false;
   if (

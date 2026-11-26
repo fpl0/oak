@@ -11,10 +11,12 @@
 // running behaves like plain Strudel (`active` gate), so other headless users in the same process
 // (`@oak/grader/testing`) are not affected by the shims.
 import type { ToolEntry } from "@oak/content-kit";
+import { parseProgram, walk } from "../lint/ast.ts";
+import { isReference } from "../lint/safety.ts";
 import type { GraderInit, GraderReady } from "../types.ts";
 import { installConsoleCapture, safeConsole } from "./console.ts";
 import { installFuel } from "./fuel.ts";
-import { core, type Hap, type Pat, type PatternMethod, scopeModules, tonal } from "./strudel.ts";
+import { core, type Hap, type Pat, type PatternMethod, scopeModules, tonal, transpile } from "./strudel.ts";
 
 // Captured before any lockdown: the only way to evaluate code once `Function` is neutered.
 const NativeFunction = Function;
@@ -273,50 +275,62 @@ function installPatternMethods(): string[] {
 // `register('note', …)` and `note = undefined` in one request would poison every later request in the
 // same realm. The snapshot is re-applied before and after every request.
 
-let globalSnapshot: [string, unknown][] = [];
-let protoSnapshot: [string, PropertyDescriptor][] = [];
-let voicingSnapshot: [string, unknown][] = [];
+interface RealmSnapshot {
+  globals: [string, unknown][];
+  proto: [string, PropertyDescriptor][];
+  voicings: [string, unknown][];
+}
+
+/** The snapshot `restoreRealm` heals to: Oak's own realm, or a walkthrough's (`setRealmBase`). */
+let current: RealmSnapshot = { globals: [], proto: [], voicings: [] };
+
+function takeSnapshot(): RealmSnapshot {
+  const g = globalThis as Record<string, unknown>;
+  return {
+    globals: Object.keys(core.strudelScope).map((k) => [k, g[k]]),
+    proto: Object.entries(Object.getOwnPropertyDescriptors(proto)),
+    voicings: Object.entries(tonal.voicingRegistry),
+  };
+}
 
 function snapshotRealm(): void {
-  const g = globalThis as Record<string, unknown>;
-  globalSnapshot = Object.keys(core.strudelScope).map((k) => [k, g[k]]);
-  protoSnapshot = Object.entries(Object.getOwnPropertyDescriptors(proto));
-  voicingSnapshot = Object.entries(tonal.voicingRegistry);
+  current = takeSnapshot();
+  oakBase = current;
 }
 
 /** Restores the Strudel scope, Pattern.prototype and the voicing registry. Returns what had been changed. */
 export function restoreRealm(): string[] {
   const healed: string[] = [];
   const g = globalThis as Record<string, unknown>;
-  for (const [k, v] of globalSnapshot) {
+  for (const [k, v] of current.globals) {
     if (g[k] !== v || core.strudelScope[k] !== v) {
       g[k] = v;
       core.strudelScope[k] = v;
       healed.push(k);
     }
   }
-  const known = new Set(protoSnapshot.map(([k]) => k));
+  const known = new Set(current.proto.map(([k]) => k));
   for (const k of Object.getOwnPropertyNames(proto)) {
     if (!known.has(k)) {
       delete proto[k];
       healed.push(`Pattern.prototype.${k}`);
     }
   }
-  for (const [k, d] of protoSnapshot) {
+  for (const [k, d] of current.proto) {
     const cur = Object.getOwnPropertyDescriptor(proto, k);
     if (!cur || cur.value !== d.value || cur.get !== d.get || cur.set !== d.set) {
       Object.defineProperty(proto, k, d);
       healed.push(`Pattern.prototype.${k}`);
     }
   }
-  const dicts = new Map(voicingSnapshot);
+  const dicts = new Map(current.voicings);
   for (const k of Object.keys(tonal.voicingRegistry)) {
     if (!dicts.has(k)) {
       delete tonal.voicingRegistry[k];
       healed.push(`voicingRegistry.${k}`);
     }
   }
-  for (const [k, v] of voicingSnapshot) {
+  for (const [k, v] of current.voicings) {
     if (tonal.voicingRegistry[k] !== v) {
       tonal.voicingRegistry[k] = v as (typeof tonal.voicingRegistry)[string];
       healed.push(`voicingRegistry.${k}`);
@@ -324,6 +338,135 @@ export function restoreRealm(): string[] {
   }
   return healed;
 }
+
+// --- the walkthrough base (spec 2026-11-26-walkthroughs-design §5.4) ------------------------------------------
+// Inside a walkthrough the realm starts from Oak's realm plus the creator's helper script (and its sample maps, inert
+// here): `register`ed methods, names it puts on `window`. The prelude is evaluated once per distinct text; its
+// snapshot is the base `restoreRealm` heals to until the base is set back to null (Oak's realm). Every request sets
+// the base it runs on (`EvalOptions.prelude`), so a request without one never sees a walkthrough's helpers.
+
+let oakBase: RealmSnapshot = current;
+/** A walkthrough base: its snapshot, and the scope names and globals its prelude added (removed on leaving). */
+interface WalkthroughBase {
+  snapshot: RealmSnapshot;
+  scopeNames: string[];
+  globalNames: string[];
+}
+const bases = new Map<string, WalkthroughBase>();
+/** Distinct preludes kept: a walkthrough page reads with one; a few cover going back and forth. */
+const MAX_BASES = 4;
+let basePrelude: string | null = null;
+
+/** A callable stand-in for anything audio-only the helper touches (`getSuperdoughAudioController().x.y = …`). */
+function inert(): unknown {
+  const target = function inertValue() {};
+  const self: unknown = new Proxy(target, {
+    get: (_t, key) => (key === "then" ? undefined : key === Symbol.toPrimitive ? () => 0 : self),
+    set: () => true,
+    apply: () => self,
+    construct: () => self as object,
+  });
+  return self;
+}
+
+/**
+ * Names the transpiled prelude reads that the realm does not have: audio-only (superdough) or host functions. Only
+ * identifiers in reference position count (not `m.delete`, `{ default: 1 }` or a label), and never a reserved word.
+ */
+function missingNames(transpiled: string): string[] {
+  const parsed = parseProgram(`(async()=>{${transpiled}})`);
+  if (!parsed.ok) return [];
+  const names = new Set<string>();
+  walk(parsed.ast, (n, ancestors) => {
+    const parent = ancestors[ancestors.length - 1];
+    const classField = parent?.type === "PropertyDefinition" && parent.key === n && !parent.computed;
+    if (n.type === "Identifier" && typeof n.name === "string" && !classField && isReference(n, parent))
+      names.add(n.name);
+    return undefined;
+  });
+  return [...names].filter((n) => IDENTIFIER.test(n) && !NOT_PARAMS.has(n) && !(n in globalThis));
+}
+/**
+ * Never a parameter: `window` is bound already; the rest are ES reserved words (strict mode included) and the names
+ * strict mode refuses as parameters.
+ */
+const NOT_PARAMS = new Set(
+  (
+    "window eval arguments break case catch class const continue debugger default delete do else enum export " +
+    "extends false finally for function if import in instanceof new null return super switch this throw true try " +
+    "typeof var void while with yield let static implements interface package private protected public await"
+  ).split(" "),
+);
+
+/**
+ * Evaluates a walkthrough prelude on the captured Function, unshadowed (it is host-loaded code, not the learner's):
+ * `window` is the realm's global object, and every name the realm lacks is an inert stand-in. Globals it adds join
+ * Strudel's scope, so learner code reaches them past the shadowing. A prelude that throws takes back what it added.
+ */
+async function evaluatePrelude(prelude: string): Promise<{ scopeNames: string[]; globalNames: string[] }> {
+  const g = globalThis as Record<string, unknown>;
+  const scopeBefore = new Set(Object.keys(core.strudelScope));
+  const globalsBefore = new Set(Object.getOwnPropertyNames(g));
+  const added = () => ({
+    scopeNames: Object.keys(core.strudelScope).filter((k) => !scopeBefore.has(k)),
+    globalNames: Object.getOwnPropertyNames(g).filter((k) => !globalsBefore.has(k)),
+  });
+  try {
+    const { output } = transpile(prelude);
+    const missing = missingNames(output);
+    const run = NativeFunction("window", ...missing, `"use strict";return (async ()=>{${output}})()`) as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    await run(g, ...missing.map(() => inert()));
+  } catch (e) {
+    const { scopeNames, globalNames } = added();
+    dropBase({ scopeNames, globalNames });
+    throw e;
+  }
+  for (const k of added().globalNames) core.strudelScope[k] = g[k];
+  // `register` puts its function in Strudel's scope only; the snapshot reads each scope name from globalThis.
+  for (const k of added().scopeNames) if (!(k in g)) g[k] = core.strudelScope[k];
+  return added();
+}
+
+function dropBase(base: { scopeNames: readonly string[]; globalNames: readonly string[] }): void {
+  const g = globalThis as Record<string, unknown>;
+  for (const k of base.scopeNames) delete core.strudelScope[k];
+  for (const k of base.globalNames) delete g[k];
+}
+
+/**
+ * Sets the realm `restoreRealm` heals to: Oak's own (`null`), or Oak's plus a walkthrough's prelude. A prelude that
+ * fails leaves Oak's realm in place and throws.
+ */
+export async function setRealmBase(prelude: string | null): Promise<void> {
+  await ensureRealm();
+  if (prelude === basePrelude) return;
+  const leaving = basePrelude === null ? undefined : bases.get(basePrelude);
+  current = oakBase;
+  restoreRealm();
+  if (leaving) dropBase(leaving);
+  basePrelude = null;
+  shadowList = null;
+  if (prelude === null) return;
+  let base = bases.get(prelude);
+  if (!base) {
+    try {
+      const added = await evaluatePrelude(prelude);
+      base = { snapshot: takeSnapshot(), ...added };
+    } finally {
+      restoreRealm(); // Oak's realm (still `current`): undoes a failed prelude's Pattern methods and changed names
+    }
+    if (bases.size >= MAX_BASES) bases.delete(bases.keys().next().value as string);
+    bases.set(prelude, base);
+  }
+  current = base.snapshot;
+  restoreRealm();
+  basePrelude = prelude;
+}
+
+/** The prelude the realm's base was built from; null for Oak's own realm (tests). */
+export const realmBase = (): string | null => basePrelude;
 
 // --- init ----------------------------------------------------------------------------------------
 

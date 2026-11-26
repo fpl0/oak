@@ -1223,6 +1223,39 @@ Identical to 1.3.0. Oak itself calls none of them.
     `tremolodepth 1`, `tremolophase 0`, `release 0.01`. Restore both layers: `resetDefaults(); resetDefaultValues();`.
     To snapshot instead: `getDefaultValue(k)` for each of these keys (and any key the helper sets).
 
+**What the walkthrough scope does with it** (`packages/strudel/src/walkthrough-scope.ts`, Task 8; executed in
+`walkthrough-scope.test.ts` and in the browser by `e2e/walkthrough-scope.pw.ts`).
+- Gain curve: **not read back and not intercepted for restore.** Leaving calls `setGainCurve(identity)`, the curve in
+  force at entry: nothing in Oak sets one, and learner code cannot (superdough's names are outside the strict lint's).
+  Entry probes `applyGainCurve` at 0.25/0.5/1 and warns if it is not the identity. The helper's `setGainCurve` is
+  superdough's own, so her curve applies inside.
+- Defaults: entry reads `getDefaultValue(k)` for the module-init keys plus `fanchor` plus every key any helper named;
+  the helper runs with `setDefault`/`setDefaultValue`/`setDefaultValues` bound to wrappers that add the key to that
+  list (and read its entry value first). After the helper, `resetDefaultValues()`, as strudel.cc's `afterEval`, so
+  `setDefault('gain', 1)` is heard. Leaving: `resetDefaults(); resetDefaultValues();` and then `setDefaultValue` for
+  every snapshotted key whose value differs.
+- The helper is transpiled like strudel.cc's prebake script (`addReturn: false`) and run on `Function` with `window`
+  (= globalThis), the stubs (no-ops returning `silence`), the default wrappers and a `samples` that refuses remote URLs
+  as parameters. `register` writes `Pattern.prototype` and `strudelScope` (not globalThis); `window.x =` writes
+  globalThis. Entry records the own names of globalThis, `strudelScope` and `Pattern.prototype`, and the descriptors
+  right before and after the helper runs. Leaving deletes every name added since entry and redefines what the helper
+  changed. Values changed by anyone else are left alone: the repl re-injects `.p`, `cpm`, `setcps` on every evaluation,
+  and restoring those would bring back a stale repl's closures.
+- Sample maps: `loadSampleMap` (pack.ts, factored out of the prebake) with each sample path rewritten to one
+  `encodeURIComponent` segment of the path `walkthrough:fetch` stored (map folder + entry, decoded once), under
+  `/api/walkthroughs/<id>/files/`. superdough's `encodeURI(decodeURI(url))` keeps `%2F`. The sound map is restored
+  from a shallow copy of `soundMap.get()`.
+- Grader worker: the prelude (`walkthroughPrelude`) is the maps as `samples('…')` calls (inert there; single quotes:
+  the transpiler reads double quotes as mini-notation) and the helper wrapped as
+  `await (async (midi, audioin) => {…})(() => silence, …)`. The worker evaluates it once per distinct text on the
+  captured `Function`, binding every name the realm lacks (`setGainCurve`, `setDefault`,
+  `getSuperdoughAudioController`, …) to an inert callable proxy; globals it adds join `strudelScope`.
+- Measured (walkthrough-scope.pw.ts, U01 pop bars 4–8, 44.1 kHz, limiter in place): the offline harness itself drifts
+  over its first windows (-21.0621, -20.4879, -20.3085, then -20.2759 dB in every later window), so three windows warm
+  it up. Before -20.2759, inside -25.5485 (her curve squares the song's gains), after -20.2812 dB. The 0.0053 dB is
+  the harness, not the scope: the same run without a scope but with window 4 played at the squared gains gives
+  -20.2811 after it. Without restoring the curve and defaults, "after" reads -25.5564.
+
 ## Contracts
 
 ### Author summary
