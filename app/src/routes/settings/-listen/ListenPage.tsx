@@ -112,6 +112,23 @@ const STATUS_CHIP: Record<ListenStatus, { label: string; tone: "neutral" | "acce
   changed: { label: "changed since", tone: "amber" },
 };
 
+const MODE_KEY = "oak.listening.mode";
+/** The view this tab last showed; storage can be missing or refuse (private windows), so both sides are guarded. */
+function readMode(): string | null {
+  try {
+    return sessionStorage.getItem(MODE_KEY);
+  } catch {
+    return null;
+  }
+}
+function writeMode(mode: "proposals" | "items"): void {
+  try {
+    sessionStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Not remembered: the page still works.
+  }
+}
+
 export function ListenPage() {
   usePageTitle("Settings · Listening pass");
   const examples = useQuery({
@@ -126,8 +143,11 @@ export function ListenPage() {
   });
   const marksQ = useListenMarks();
   const save = useListenMark();
-  // Proposed changes first while there are any: they are the backlog the owner clears by ear.
-  const [unit, setUnit] = useState<string | null>(proposals.length > 0 ? PROPOSALS_UNIT : SOUNDS_UNIT);
+  // Proposed changes first while there are any (the backlog the owner clears by ear), unless this tab last showed
+  // sounds and examples.
+  const [unit, setUnit] = useState<string | null>(() =>
+    proposals.length > 0 && readMode() !== "items" ? PROPOSALS_UNIT : SOUNDS_UNIT,
+  );
   const [needsListen, setNeedsListen] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -221,7 +241,11 @@ export function ListenPage() {
             <select
               id="listen-mode"
               value={onProposals ? PROPOSALS_UNIT : "items"}
-              onChange={(e) => setUnit(e.target.value === PROPOSALS_UNIT ? PROPOSALS_UNIT : SOUNDS_UNIT)}
+              onChange={(e) => {
+                const toProposals = e.target.value === PROPOSALS_UNIT;
+                writeMode(toProposals ? "proposals" : "items");
+                setUnit(toProposals ? PROPOSALS_UNIT : SOUNDS_UNIT);
+              }}
               className="h-8 rounded-control border border-border bg-surface px-2 text-text"
             >
               <option value={PROPOSALS_UNIT}>Proposed changes (A/B)</option>
