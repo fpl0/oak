@@ -74,3 +74,10 @@ export const OAK_WALKTHROUGH_UNITS: Readonly<Record<string, string>> = {
   "wt.sample": "U02",
   "wt.switch-angel-trance-again": "A2",
 };
+
+// Authored places (centre x, y on the 1600×1000 tree) for walkthroughs whose unit's near ring has no room. A2's sprig
+// runs into the top edge with its capstone acorns below it, so the pilot sits just past A2's last leaf, along the
+// sprig's own direction, and hangs from the sprig's tip. The layout throws when an authored slot overlaps anything.
+export const OAK_WALKTHROUGH_SLOTS: Readonly<Record<string, readonly [number, number]>> = {
+  "wt.switch-angel-trance-again": [1256, 78],
+};

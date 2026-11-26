@@ -2,6 +2,7 @@
 import {
   OAK_ANCHORS,
   OAK_CAPSTONE_UNITS,
+  OAK_WALKTHROUGH_SLOTS,
   OAK_WALKTHROUGH_UNITS,
   type OakLimb,
 } from "../../../../content/oak.layout.ts";
@@ -41,6 +42,8 @@ export interface WalkthroughPosition {
   id: string;
   x: number;
   y: number;
+  /** The twig from the unit's sprig to the reel's rim. */
+  stem: string;
 }
 export interface TreeLayout {
   walkthroughs: WalkthroughPosition[];
@@ -156,6 +159,7 @@ function joinOnLimb(hint: Point, limb: OakLimb, branches: readonly TreeBranch[])
 export function layoutIllustratedOak(
   graph: MapGraph,
   walkthroughUnits: Readonly<Record<string, string>> = OAK_WALKTHROUGH_UNITS,
+  walkthroughSlots: Readonly<Record<string, readonly [number, number]>> = OAK_WALKTHROUGH_SLOTS,
 ): TreeLayout {
   const nodes: TreeLeaf[] = [];
   const branches = wood();
@@ -270,34 +274,60 @@ export function layoutIllustratedOak(
     occupied.push(box);
     fallen.push({ x, y, angle: round(((fallen.length * 47) % 70) - 35) });
   }
-  // Allocate last: these boxes can never displace a leaf, capstone or fallen acorn.
+  // Allocate last: these boxes can never displace a leaf, capstone or fallen acorn. A walkthrough with an authored slot
+  // (OAK_WALKTHROUGH_SLOTS) sits exactly there, or the layout throws; the others take the first free place in a ring
+  // around their unit's anchor. Each hangs from its unit's sprig on a short twig, as a leaf hangs from its stem.
+  const fits = (box: { x: number; y: number; w: number; h: number }) =>
+    box.x >= 24 &&
+    box.y >= 24 &&
+    box.x + box.w <= 1576 &&
+    box.y + box.h <= 976 &&
+    !occupied.some((other) => overlaps(box, other));
+  const twig = (unit: string, x: number, y: number): string => {
+    let from: Point = [x, y];
+    let distance = Number.POSITIVE_INFINITY;
+    for (const b of branches)
+      if (b.id === unit)
+        for (const point of b.spine) {
+          const d = Math.hypot(point[0] - x, point[1] - y);
+          if (d < distance) {
+            from = point;
+            distance = d;
+          }
+        }
+    // The twig stops at the reel's rim (radius 16).
+    const k = distance > 16 ? (distance - 16) / distance : 0;
+    const ex = round(from[0] + (x - from[0]) * k);
+    const ey = round(from[1] + (y - from[1]) * k);
+    // A slight bow to one side of the straight line, as a leaf's stem bends.
+    const length = Math.hypot(ex - from[0], ey - from[1]) || 1;
+    const bx = round((from[0] + ex) / 2 - ((ey - from[1]) / length) * 5);
+    const by = round((from[1] + ey) / 2 + ((ex - from[0]) / length) * 5);
+    return `M${from[0]},${from[1]} Q${bx},${by} ${ex},${ey}`;
+  };
   const walkthroughs = Object.entries(walkthroughUnits).flatMap(([id, unit]) => {
     const anchor = OAK_ANCHORS[unit];
     if (!anchor) throw new Error(`The Oak needs an authored anchor for walkthrough ${id}`);
     if (!groups.has(unit)) return [];
-    // The near ring first, as before; then a wider ring along the limb, for crowded tips (A2's sound limb runs into
-    // the top edge). Appended, so every walkthrough that found room in the near ring keeps its place.
-    for (const offsets of [
-      [0, -48, 48, -96, 96],
-      [-144, 144, -192, 192, -240, 240, -288, 288],
-    ])
-      for (const distance of [60, 84, 108, 132])
-        for (const side of [-1, 1])
-          for (const offset of offsets) {
-            const x = round(anchor.start[0] + offset);
-            const y = round(anchor.start[1] + side * distance);
-            const box = { x: x - 24, y: y - 24, w: 48, h: 48 };
-            if (
-              box.x < 24 ||
-              box.y < 24 ||
-              box.x + box.w > 1576 ||
-              box.y + box.h > 976 ||
-              occupied.some((other) => overlaps(box, other))
-            )
-              continue;
-            occupied.push(box);
-            return [{ id, x, y }];
-          }
+    const authored = walkthroughSlots[id];
+    if (authored) {
+      const [x, y] = authored;
+      const box = { x: x - 24, y: y - 24, w: 48, h: 48 };
+      if (!fits(box))
+        throw new Error(`The authored slot of walkthrough ${id} overlaps the tree or leaves the canvas`);
+      occupied.push(box);
+      return [{ id, x, y, stem: twig(unit, x, y) }];
+    }
+    for (const distance of [60, 84, 108, 132])
+      for (const side of [-1, 1])
+        for (const offset of [0, -48, 48, -96, 96]) {
+          const x = round(anchor.start[0] + offset);
+          const y = round(anchor.start[1] + side * distance);
+          const box = { x: x - 24, y: y - 24, w: 48, h: 48 };
+          if (!fits(box)) continue;
+          occupied.push(box);
+          return [{ id, x, y, stem: twig(unit, x, y) }];
+        }
     throw new Error(`The Oak needs room for walkthrough ${id}`);
   });
   return {

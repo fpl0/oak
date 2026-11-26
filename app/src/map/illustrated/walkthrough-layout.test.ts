@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { OAK_ANCHORS, OAK_WALKTHROUGH_UNITS } from "../../../../content/oak.layout.ts";
+import { OAK_ANCHORS, OAK_WALKTHROUGH_SLOTS, OAK_WALKTHROUGH_UNITS } from "../../../../content/oak.layout.ts";
 import { SAMPLE_WALKTHROUGH } from "../../../../content/walkthroughs/_sample/def.ts";
 import { placementUnit } from "../../../../content/walkthroughs/derive.ts";
 import { TREE_COLOURS } from "../../ui/theme/palette.ts";
@@ -67,4 +67,33 @@ test("slots alone draw nothing; visible walkthroughs use the same reel geometry 
     reels.push((reel ?? "").replace(TREE_COLOURS[theme].leaf.practising, "LEAF"));
   }
   expect(reels[0]).toBe(reels[1]);
+});
+
+test("the pilot hangs at its authored slot on A2's sprig, nearer A2 than any other unit, and moves nothing", () => {
+  const pilot = "wt.switch-angel-trance-again";
+  const before = layoutIllustratedOak(fixtureGraph, {});
+  const after = layoutIllustratedOak(fixtureGraph);
+  expect(after.nodes).toEqual(before.nodes);
+  expect(after.acorns).toEqual(before.acorns);
+  expect(after.fallen).toEqual(before.fallen);
+  expect(after.branches).toEqual(before.branches);
+  const at = after.walkthroughs.find((w) => w.id === pilot);
+  if (!at) throw new Error("Expected the pilot's slot");
+  expect([at.x, at.y]).toEqual([...(OAK_WALKTHROUGH_SLOTS[pilot] ?? [])]);
+  const distance = (n: { cx: number; cy: number }) => Math.hypot(n.cx - at.x, n.cy - at.y);
+  const nearestA2 = Math.min(...after.nodes.filter((n) => n.unit === "A2").map(distance));
+  const nearestOther = Math.min(...after.nodes.filter((n) => n.unit !== "A2").map(distance));
+  expect(nearestA2).toBeLessThan(nearestOther);
+  // The twig starts on A2's sprig.
+  const sprig = after.branches.find((b) => b.id === "A2");
+  const from = /^M([\d.]+),([\d.]+)/.exec(at.stem);
+  expect(sprig?.spine.some(([x, y]) => x === Number(from?.[1]) && y === Number(from?.[2]))).toBe(true);
+});
+
+test("an authored slot that overlaps a leaf is refused", () => {
+  const leaf = layoutIllustratedOak(fixtureGraph, {}).nodes.find((n) => n.unit === "A2");
+  if (!leaf) throw new Error("Expected an A2 leaf");
+  expect(() =>
+    layoutIllustratedOak(fixtureGraph, { "wt.test": "A2" }, { "wt.test": [leaf.cx, leaf.cy] }),
+  ).toThrow(/authored slot of walkthrough wt.test overlaps/);
 });

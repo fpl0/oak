@@ -305,6 +305,14 @@ export const TreeDrawing = memo(function TreeDrawing({
         );
         return (
           <g key={mark.id} data-walkthrough={mark.id}>
+            <path
+              d={at.stem}
+              fill="none"
+              stroke={p.wood}
+              strokeWidth={1.2}
+              aria-hidden
+              pointerEvents="none"
+            />
             {renderWalkthrough ? (
               renderWalkthrough(mark, glyph, at)
             ) : (

@@ -19,7 +19,27 @@ const LEAD = [
   "snd.wave.sawtooth",
 ];
 const KICK = ["tb.s", "snd.drum.bd", "tb.mini.replicate", "tb.bank", "snd.oak909", "tb.duck"];
-const BASS_AND_TOP = ["tb.unison", "tb.signal", "snd.wave.supersaw", "tb.s", "snd.breaks"];
+/** Oak's top: open hats on the offbeats over sixteenth closed hats, from its 909-style kit. */
+const TOP = [
+  "tb.mini.seq",
+  "tb.mini.stack",
+  "tb.mini.sub",
+  "tb.mini.rest",
+  "snd.drum.oh",
+  "snd.drum.hh",
+  "tb.bank",
+  "snd.oak909",
+];
+const BASS_TOP_KICK = [
+  "tb.unison",
+  "tb.signal",
+  "snd.wave.supersaw",
+  "tb.s",
+  ...TOP,
+  "snd.drum.bd",
+  "tb.mini.replicate",
+  "tb.duck",
+];
 const BREAKDOWN = [
   "tb.lpenv",
   "tb.label",
@@ -34,13 +54,11 @@ const BREAKDOWN = [
   "snd.wave.sawtooth",
   "tb.delay",
   "tb.n.range",
-  ...BASS_AND_TOP,
-  ...KICK.slice(1),
+  ...BASS_TOP_KICK,
 ];
 
 const UNCAT_LEAD = ["register", "rlpf", "trans", "o", "acidenv", "slider", "_pianoroll"];
 const UNCAT_KICK = ["duck", "duckattack", "_scope"];
-const UNCAT_TOP = [...UNCAT_LEAD, "fit", ...UNCAT_KICK];
 const UNCAT_FULL = [
   "register",
   "rlpf",
@@ -51,7 +69,6 @@ const UNCAT_FULL = [
   "fmwave",
   "_pianoroll",
   "att",
-  "fit",
   ...UNCAT_KICK,
 ];
 
@@ -61,7 +78,7 @@ const HIDDEN_START =
 const KICK_SOUND =
   'Her kick, `tbd:2`, is a sample on her own machine. Oak plays its 909-style kick instead: `s("bd:2!4").bank("oak909")`.';
 const TOP_SOUND =
-  'Her `top` loop is a sample on her own machine. Oak plays its two-bar house break instead, `s("brkhouse/2")`, which carries its own kick and claps under the hats.';
+  'Her `top` loop is a sample on her own machine: hats with no kick. Oak plays a top of its own 909-style hats instead, `s("[~ oh]*4, hh*16").bank("oak909")`, an open hat on every offbeat over sixteenth closed hats. Oak\'s hats are single hits, not a loop, so there is nothing to stretch, and `/2` and `.fit()` are left out.';
 
 export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
   id: "wt.switch-angel-trance-again",
@@ -165,40 +182,40 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
     {
       path: "steps/03.strudel",
       source: "oak:retyped from the video",
-      bytes: 462,
-      sha256: "6bfc67001c9e76fbba1f19ebe51459123728c8d56dc5cb985816ecc78dd53e6a",
+      bytes: 476,
+      sha256: "d727cbe2fc6884ac89d391603557c2f951a64880a227b583568ec9ff85da8f1e",
       kind: "step",
       backup: true,
     },
     {
       path: "steps/04.strudel",
       source: "oak:retyped from the video",
-      bytes: 504,
-      sha256: "8114127719f4af3ce4c4d67e58a0ebb1edb14e0a93203daaf2604c9989547896",
+      bytes: 518,
+      sha256: "85e5cf6d4b48756434634abaa8a9c10da27e89bd233a34ef20028a2e1aef79dc",
       kind: "step",
       backup: true,
     },
     {
       path: "steps/05.strudel",
       source: "oak:retyped from the video",
-      bytes: 519,
-      sha256: "32f35f5c64ff909a56f6d93ee4d99edb60ed9eb44fe6b6289c0904174ac2adc4",
+      bytes: 533,
+      sha256: "a698d8b386f7ec9845510dcda02d9386ef86f6779a65f4cf0e20d979e0efa103",
       kind: "step",
       backup: true,
     },
     {
       path: "steps/06.strudel",
       source: "oak:retyped from the video",
-      bytes: 614,
-      sha256: "b24ec54cdf8c934729f924018523914e531cca1a1cc07d4b13f5efe7ebc39a23",
+      bytes: 628,
+      sha256: "bfb5f4b2199cb36781b73b83eec2c41186c08179fe54667ec54762d0b6f86f97",
       kind: "step",
       backup: true,
     },
     {
       path: "steps/07.strudel",
       source: "oak:retyped from the video",
-      bytes: 586,
-      sha256: "51bc4e2c85ba4b9ff2bfd4187c32d3ede781aa048b7645385ca0d88fedfefccf",
+      bytes: 600,
+      sha256: "7ea3f45ca635c4405405adde69023a4d0e423cf2c961074310d84373a6da289e",
       kind: "step",
       backup: true,
     },
@@ -236,11 +253,11 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
       chapter: 2,
       fromSec: 60,
       toSec: 119,
-      note: "She copies the lead and simplifies it into a bass: `<0>*16` is G sixteen times a bar, and `trans(-24)` puts it two octaves down. A supersaw is several sawtooths stacked and slightly out of tune with each other, which makes it wide and thick; `.detune(rand)` picks a new amount of detune for every note, so each one has a slightly different width. On orbit 4 it pumps with the kick too. Then a top loop: `/2` stretches one loop over two bars and `.fit()` changes its speed so it lasts exactly those two bars. Supersaw and detune are in FM & Supersaw; a loop fitted to the bar is in Sampling.",
+      note: "She copies the lead and simplifies it into a bass: `<0>*16` is G sixteen times a bar, and `trans(-24)` puts it two octaves down. A supersaw is several sawtooths stacked and slightly out of tune with each other, which makes it wide and thick; `.detune(rand)` picks a new amount of detune for every note, so each one has a slightly different width. On orbit 4 it pumps with the kick too. Then a top loop, hats riding over the kick: in her code `/2` stretches one loop over two bars and `.fit()` changes its speed so it lasts exactly those two bars. Supersaw and detune are in FM & Supersaw; a loop fitted to the bar is in Sampling.",
       file: "steps/03.strudel",
-      sha256: "6bfc67001c9e76fbba1f19ebe51459123728c8d56dc5cb985816ecc78dd53e6a",
-      toolsUsed: [...LEAD, ...BASS_AND_TOP, ...KICK.slice(1)],
-      uncatalogued: UNCAT_TOP,
+      sha256: "d727cbe2fc6884ac89d391603557c2f951a64880a227b583568ec9ff85da8f1e",
+      toolsUsed: [...LEAD, ...BASS_TOP_KICK],
+      uncatalogued: [...UNCAT_LEAD, ...UNCAT_KICK],
       changedByOak: `${HIDDEN_START} ${KICK_SOUND} ${TOP_SOUND}`,
     },
     {
@@ -249,12 +266,12 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
       chapter: 3,
       fromSec: 119,
       toSec: 156,
-      note: 'An underscore in front of `$:` mutes a line, so the bass and the kick drop out and the lead plays almost alone. She then patterns the pattern: `.add("<7 _ _ 6 5 _ _ 6>*2")` adds one number to every step of the riff, two values a bar, and each `_` holds the one before. Adding 7 plays the riff an octave up on G minor; adding 6 and 5 slide the whole shape down the scale, so it turns into F major and then E♭ major. Four bars: G minor, F, E♭, F. Moving a chord shape along the scale is how The Seven Chords builds chords. `.delay(.4)` adds echoes, as in Space.',
+      note: 'An underscore in front of `$:` mutes a line, so the bass and the kick drop out and the lead plays alone over the hats of the top. She then patterns the pattern: `.add("<7 _ _ 6 5 _ _ 6>*2")` adds one number to every step of the riff, two values a bar, and each `_` holds the one before. Adding 7 plays the riff an octave up on G minor; adding 6 and 5 slide the whole shape down the scale, so it turns into F major and then E♭ major. Over four bars: G minor for a bar and a half, F for half a bar, E♭ for a bar and a half, then F for half a bar. Moving a chord shape along the scale is how The Seven Chords builds chords. `.delay(.4)` adds echoes, as in Space.',
       file: "steps/04.strudel",
-      sha256: "8114127719f4af3ce4c4d67e58a0ebb1edb14e0a93203daaf2604c9989547896",
+      sha256: "85e5cf6d4b48756434634abaa8a9c10da27e89bd233a34ef20028a2e1aef79dc",
       toolsUsed: BREAKDOWN,
-      uncatalogued: UNCAT_TOP,
-      changedByOak: `${HIDDEN_START} ${KICK_SOUND} ${TOP_SOUND} Oak's break keeps a kick in this breakdown, where her top loop has none. The lead's slider value is the one on screen at 156 seconds, when she turns to the bass.`,
+      uncatalogued: [...UNCAT_LEAD, ...UNCAT_KICK],
+      changedByOak: `${HIDDEN_START} ${KICK_SOUND} ${TOP_SOUND} The lead's slider value is the one on screen at 156 seconds, when she turns to the bass.`,
     },
     {
       n: 5,
@@ -264,9 +281,9 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
       toSec: 189,
       note: "The bass takes the same progression as long held notes: G, F, E♭ and F under the lead's chords. Inside it sit two more angle brackets, `<5 3>` and `<6 4>`, a pattern inside the pattern: the first time round the last bar plays E♭ then F, the second time C then D, so the same lead chords sound darker under a new bass note. She opens the bass filter with its slider and takes the underscores off the bass and the kick, and everything comes back in at once. Angle brackets that change each time round are in Four-Bar Phrases & Fills.",
       file: "steps/05.strudel",
-      sha256: "32f35f5c64ff909a56f6d93ee4d99edb60ed9eb44fe6b6289c0904174ac2adc4",
+      sha256: "a698d8b386f7ec9845510dcda02d9386ef86f6779a65f4cf0e20d979e0efa103",
       toolsUsed: BREAKDOWN,
-      uncatalogued: UNCAT_TOP,
+      uncatalogued: [...UNCAT_LEAD, ...UNCAT_KICK],
       changedByOak: `${HIDDEN_START} ${KICK_SOUND} ${TOP_SOUND}`,
     },
     {
@@ -277,7 +294,7 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
       toSec: 266,
       note: "White noise is every frequency at once, a hiss. With a long attack, `.att(.4)`, each of the four hits a bar swells in instead of starting at once, and on orbit 6 the kick ducks it, so it whooshes with the beat. A clap on every beat, on orbit 8 out of the ducking, adds a bright crack on top. Then she works on the lead: FM wobbles its pitch so fast that the wobble becomes part of its tone, and with white noise as the wobbling wave the lead turns gritty and harder to ignore. More delay and `.pan(rand)`, a random place left to right for every note, make it swirl. FM is in FM & Supersaw, noise in Filters & Filter Envelopes, panning in Mix & Dynamics.",
       file: "steps/06.strudel",
-      sha256: "b24ec54cdf8c934729f924018523914e531cca1a1cc07d4b13f5efe7ebc39a23",
+      sha256: "bfb5f4b2199cb36781b73b83eec2c41186c08179fe54667ec54762d0b6f86f97",
       toolsUsed: [
         "tb.lpenv",
         "tb.label",
@@ -303,7 +320,12 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
         "snd.drum.cp",
         "tb.bank",
         "snd.oak909",
-        "snd.breaks",
+        "tb.mini.seq",
+        "tb.mini.stack",
+        "tb.mini.sub",
+        "tb.mini.rest",
+        "snd.drum.oh",
+        "snd.drum.hh",
         "snd.drum.bd",
         "tb.duck",
       ],
@@ -318,7 +340,7 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
       toSec: 302,
       note: "For the ending she takes the progression out again: the lead adds `<0>*2`, so the riff stays on G minor, and the bass goes back to a single G, two long notes a bar. Then she drags both sliders down. Each `acidenv` filter now opens only a little on every note, so the lead and the bass lose their brightness and the track darkens and thins out while the beat keeps going. Pulling one control down over time to lower the energy is the idea of The Energy Curve; the filter itself is Filters & Filter Envelopes.",
       file: "steps/07.strudel",
-      sha256: "51bc4e2c85ba4b9ff2bfd4187c32d3ede781aa048b7645385ca0d88fedfefccf",
+      sha256: "7ea3f45ca635c4405405adde69023a4d0e423cf2c961074310d84373a6da289e",
       toolsUsed: [
         "tb.lpenv",
         "tb.label",
@@ -342,7 +364,12 @@ export const SWITCH_ANGEL_TRANCE_AGAIN: WalkthroughDef = defineWalkthrough({
         "snd.drum.cp",
         "tb.bank",
         "snd.oak909",
-        "snd.breaks",
+        "tb.mini.seq",
+        "tb.mini.stack",
+        "tb.mini.sub",
+        "tb.mini.rest",
+        "snd.drum.oh",
+        "snd.drum.hh",
         "snd.drum.bd",
         "tb.duck",
       ],
