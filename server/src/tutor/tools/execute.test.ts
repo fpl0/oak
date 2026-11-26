@@ -564,6 +564,7 @@ describe("apply policy: the table of contracts §10.7", () => {
   test("where a card appears decides its state", () => {
     expect(policy("general")).toEqual({ apply: "applicable", gradedContext: false });
     expect(policy("sketch")).toEqual({ apply: "applicable", gradedContext: false });
+    expect(policy("walkthrough")).toEqual({ apply: "applicable", gradedContext: false });
     expect(policy("lesson", { step: { grading: "graded" }, disclosure: 3 })).toEqual({
       apply: "preview_only",
       gradedContext: true,

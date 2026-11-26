@@ -18,4 +18,5 @@ export * from "./studio-code.ts";
 export * from "./studio-defaults.ts";
 export * from "./unit-songs/claims.ts";
 export * from "./version.ts";
+export * from "./walkthrough.ts";
 export * as schemas from "./zod.ts";

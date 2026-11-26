@@ -19842,6 +19842,10 @@
     {
       "id": "usong.U17",
       "kind": "unitSong"
+    },
+    {
+      "id": "wt.sample",
+      "kind": "walkthrough"
     }
   ]
 }

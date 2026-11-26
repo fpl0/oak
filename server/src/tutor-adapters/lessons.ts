@@ -435,6 +435,8 @@ export class LessonContextAdapter implements LessonContextPort {
       }
       case "sketch":
         return open(this.repos.sketches.get(ref.subjectId)?.title ?? null);
+      case "walkthrough":
+        return open(this.content.walkthrough(ref.subjectId)?.title ?? null);
       default:
         return open(null);
     }

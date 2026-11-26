@@ -22,6 +22,7 @@ import {
   type TermEntry,
   type ToolEntry,
   type UnitSongDef,
+  type WalkthroughDef,
 } from "@oak/content-kit";
 import {
   type ContentProblem,
@@ -135,6 +136,10 @@ export async function loadContent(options: LoadOptions): Promise<ContentSource> 
   // `defineUnitSong` at import (a broken song fails the import and becomes a problem, like any registry).
   const unitSongs = byKind<UnitSongDef>(await load("unit-songs/index.ts", false), "unitSong");
 
+  // The walkthroughs (spec 2026-11-26 §5.1): the registry `content/walkthroughs/index.ts`, each checked by
+  // `defineWalkthrough` at import.
+  const walkthroughs = byKind<WalkthroughDef>(await load("walkthroughs/index.ts", false), "walkthrough");
+
   // Per-folder files.
   const lessons: LessonDef[] = [];
   const checkpoints: CheckpointDef[] = [];
@@ -222,6 +227,7 @@ export async function loadContent(options: LoadOptions): Promise<ContentSource> 
     checkpoints,
     capstones,
     unitSongs,
+    walkthroughs,
     tutorPrefix,
     problems,
   };

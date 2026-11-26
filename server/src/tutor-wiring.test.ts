@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { SAMPLE_WALKTHROUGH } from "../../content/walkthroughs/_sample/def.ts";
 import { createServer } from "./app.ts";
 import { testConfig } from "./config.ts";
 import { fixtureContent } from "./content/fixture.ts";
@@ -64,6 +65,29 @@ describe("LessonContextPort", () => {
       tutorOpen: true,
       title: "Count to four",
     });
+  });
+
+  test("a walkthrough is open to the tutor, under its title", async () => {
+    const w = await harness({
+      tutor: { idleTimeout: "best-effort", heartbeatMs: 50 },
+      content: { ...fixtureContent(), walkthroughs: [SAMPLE_WALKTHROUGH] },
+    });
+    try {
+      const tutor = w.server.deps.tutor;
+      if (tutor === null) throw new Error("tutor not wired");
+      const lessons = tutor.ports.lessons;
+      expect(await lessons.subject({ subjectKind: "walkthrough", subjectId: "wt.sample" })).toMatchObject({
+        tutorOpen: true,
+        closedReason: null,
+        title: SAMPLE_WALKTHROUGH.title,
+      });
+      expect(await lessons.subject({ subjectKind: "walkthrough", subjectId: "wt.nope" })).toMatchObject({
+        tutorOpen: true,
+        title: null,
+      });
+    } finally {
+      await w.close();
+    }
   });
 
   test("exercise refs resolve to their lesson step; prefix sources come from content", async () => {

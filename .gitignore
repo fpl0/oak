@@ -12,3 +12,5 @@ test-results/
 coverage/
 .oakprobe/
 .tanstack/
+# A walkthrough's local files (the creator's video, step code, samples) never enter the repo.
+walkthrough-local/

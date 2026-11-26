@@ -38,6 +38,7 @@ export const SUBJECT_KINDS = [
   "sketch",
   "track",
   "drill",
+  "walkthrough",
 ] as const;
 export type SubjectKind = (typeof SUBJECT_KINDS)[number];
 
