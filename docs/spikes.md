@@ -1146,7 +1146,7 @@ Oak moved from npm `@strudel/*` 1.2.6 / `superdough` 1.3.0 to packages packed fr
   Oak follows Strudel here (`runtime.test.ts`); see decision 156.
 - Voicings: `mode("root:<note>")` now puts the **lowest root at or above** the anchor (1.2.6: highest at or below).
   `chord("<C A G>").mode("root:g2")`: C3 A2 G2 (was C2 A1 G2). `mode("above")` is fixed the same way; the old
-  behaviours are `oldroot:` and `oldabove:`. Executed both versions. Oak: STYLE §5.2 and its test
+  behaviours are `oldroot:` and `oldabove:`. Executed both versions. Oak: STYLE §5.3 and its test
   (`wave7-dictionaries.test.ts`), the toolbox and catalog copy ("at or above"), and U06.L11 S3's example moves from
   `root:g3` to `root:a2`, which plays the same notes as before (C3 G3 A2 A2 at the bottom; pinned in
   `u05-u07-music.test.ts`). Other `root:` code is the owner's call (decision 156).

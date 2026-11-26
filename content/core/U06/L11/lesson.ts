@@ -86,7 +86,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L11",
-  version: 4,
+  version: 5,
   title: "Slash Chords & Walking Down",
   objective:
     "I can walk a bass down by step under a chord loop, so that some chords stand on their 3rd or 5th (C G/B Am).",
