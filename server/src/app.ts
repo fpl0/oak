@@ -13,6 +13,7 @@ import { catalogsRoutes } from "./routes/catalogs.ts";
 import { checkHistoryRoutes } from "./routes/check-history.ts";
 import { courseRoutes } from "./routes/course.ts";
 import { createMounter } from "./routes/define.ts";
+import { feedbackRoutes } from "./routes/feedback.ts";
 import { habitsRoutes } from "./routes/habits.ts";
 import { laterRoutes } from "./routes/later.ts";
 import { libraryRoutes } from "./routes/library.ts";
@@ -96,6 +97,8 @@ export function buildApp(d: AppDeps): Hono {
   songRoutes(mount, d);
   tutorRoutes(mount, d);
   opsRoutes(mount, d);
+  // "Felt off" notes and proposal verdicts (migration 0013).
+  feedbackRoutes(mount, d);
   // Oak 2.0 W1: scraps, the learner's templates, the Later list (contracts §13).
   scrapsRoutes(mount, d.services.scraps);
   templatesRoutes(mount, d.services.templates);

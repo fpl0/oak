@@ -2666,6 +2666,61 @@ export const ListenMarkSchema = z.object({
 });
 export type ListenMark = z.infer<typeof ListenMarkSchema>;
 
+// --- the owner's feedback on Oak (spec docs/superpowers/specs/2026-11-26-feedback-design.md, migration 0013) ----
+
+/**
+ * "Felt off" (`Mod+Shift+O`): one sentence from the owner plus where they were. Everything but the note is
+ * collected by the app; nothing leaves the machine. `lastResult` and `context` are kept as given (never rejected:
+ * a note must save whatever the page held).
+ */
+export const FELT_NOTE_STATUSES = ["open", "fixed", "wontfix"] as const;
+export const FeltNoteCreateSchema = z.strictObject({
+  note: z.string().trim().min(1).max(2000),
+  /** `location.pathname + location.search`. */
+  route: z.string().max(500),
+  pageTitle: z.string().max(300),
+  /** The tutor subject's title ("U01.L02 · Count to four", "Sketch 012"), when a surface set one. */
+  subjectTitle: z.string().max(300).nullable(),
+  lessonId: z.string().max(40).nullable(),
+  stepId: z.string().max(40).nullable(),
+  /** The editor's code then (the tutor subject's, else the focused editor's). */
+  code: z.string().max(50_000).nullable(),
+  /** The step's last check, as the tutor subject held it. */
+  lastResult: z.unknown().nullable(),
+  /** Extras the page knew: sketch, capstone, passed, rung, theme, viewport. */
+  context: z.record(z.string(), z.unknown()).nullable(),
+  /** The last errors the page logged, newest last. */
+  errors: z.array(z.string().max(2000)).max(10),
+});
+export type FeltNoteCreate = z.infer<typeof FeltNoteCreateSchema>;
+export const FeltNoteSchema = FeltNoteCreateSchema.extend({
+  id: z.number().int(),
+  at: Instant,
+  appVersion: z.string(),
+  contentVersion: z.string().nullable(),
+  status: z.enum(FELT_NOTE_STATUSES),
+});
+export type FeltNote = z.infer<typeof FeltNoteSchema>;
+
+/** Settings › Listening pass › Proposals: keep what plays now, adopt the proposed change, or neither. */
+export const PROPOSAL_VERDICTS = ["keep", "adopt", "neither"] as const;
+export type ProposalVerdict = (typeof PROPOSAL_VERDICTS)[number];
+export const ProposalMarkCreateSchema = z.strictObject({
+  /** The proposal's hash (both codes) when it was heard: stale once either side changes. */
+  hash: z.string().min(1).max(64),
+  verdict: z.enum(PROPOSAL_VERDICTS),
+  note: z.string().max(2000),
+});
+export const ProposalMarkSchema = z.object({
+  /** The proposal id (`U03.hats-push`). */
+  ref: z.string(),
+  hash: z.string(),
+  verdict: z.enum(PROPOSAL_VERDICTS),
+  note: z.string(),
+  at: Instant,
+});
+export type ProposalMark = z.infer<typeof ProposalMarkSchema>;
+
 // --- Wave 2 Build additions (server engineer; dev only) ----------------------------------------
 
 /**

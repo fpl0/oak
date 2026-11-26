@@ -1,5 +1,6 @@
 // Every repository over one connection. Services take this bundle; nothing else writes SQL.
 import type { Db } from "../index.ts";
+import { FeedbackRepo } from "./feedback.ts";
 import { LessonsRepo } from "./lessons.ts";
 import { AlbumRepo, AudioRepo, SketchesRepo, TranscriptionsRepo } from "./library.ts";
 import { MasteryRepo } from "./mastery.ts";
@@ -40,6 +41,8 @@ export interface Repos {
   ops: OpsRepo;
   onboarding: OnboardingRepo;
   listen: ListenRepo;
+  /** Migration 0013: "Felt off" notes and proposal verdicts. */
+  feedback: FeedbackRepo;
   idempotency: IdempotencyRepo;
   voice: VoiceRepo;
   sung: SungNotesRepo;
@@ -82,6 +85,7 @@ export function createRepos(db: Db, defaults: { timezone: string; now: () => Dat
     ops: new OpsRepo(db),
     onboarding: new OnboardingRepo(db),
     listen: new ListenRepo(db),
+    feedback: new FeedbackRepo(db),
     idempotency: new IdempotencyRepo(db),
     voice: new VoiceRepo(db),
     sung: new SungNotesRepo(db),
@@ -103,6 +107,7 @@ export {
   CanDoRepo,
   CapstonesRepo,
   CheckpointsRepo,
+  FeedbackRepo,
   GymRepo,
   IdempotencyRepo,
   LessonsRepo,

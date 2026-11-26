@@ -351,6 +351,13 @@ export const useTutorStatus = (refresh = false) =>
 export const useListenMarks = () => useQuery(apiQuery("listen.list"));
 export const useListenMark = () => useApiMutation("listen.mark", ["listen.list"]);
 
+// The owner's feedback on Oak (migration 0013): "Felt off" notes and verdicts on proposed sound changes.
+export const useFeltNotes = () => useQuery(apiQuery("notes.list"));
+export const useFeltNote = () => useApiMutation("notes.create", ["notes.list"]);
+export const useFeltNoteUpdate = () => useApiMutation("notes.update", ["notes.list"]);
+export const useProposalMarks = () => useQuery(apiQuery("proposals.marks"));
+export const useProposalMark = () => useApiMutation("proposals.mark", ["proposals.marks"]);
+
 // --- Wave 3 additions (docs/design/wave3.md §5) -------------------------------------------------------
 // Until the server engineer builds them these answer 501 (`OakApiError.code === "not_implemented"`, never
 // retried); a surface shows its own "not built yet" copy through `ErrorState`. The lenses are `lenses.ts`.
