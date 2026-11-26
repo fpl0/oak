@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OAK_ANCHORS, OAK_WALKTHROUGH_UNITS } from "../../../../content/oak.layout.ts";
+import { SAMPLE_WALKTHROUGH } from "../../../../content/walkthroughs/_sample/def.ts";
+import { placementUnit } from "../../../../content/walkthroughs/derive.ts";
 import { TREE_COLOURS } from "../../ui/theme/palette.ts";
 import { overlaps } from "../layout.ts";
 import { fixtureGraph } from "./fixtures.ts";
@@ -9,7 +11,9 @@ import { layoutIllustratedOak } from "./layout.ts";
 import { TreeDrawing } from "./TreeDrawing.tsx";
 
 test("walkthrough at U05 leaves every leaf, acorn and B-side untouched and has its own space", () => {
-  expect(OAK_WALKTHROUGH_UNITS).toEqual({});
+  // The authored table holds only the sample, at the unit its tools place it.
+  const sampleTools = SAMPLE_WALKTHROUGH.steps.flatMap((step) => step.toolsUsed);
+  expect(OAK_WALKTHROUGH_UNITS).toEqual({ "wt.sample": placementUnit(sampleTools) });
   const before = layoutIllustratedOak(fixtureGraph);
   const after = layoutIllustratedOak(fixtureGraph, { "wt.test": "U05" });
   expect(after.nodes).toEqual(before.nodes);

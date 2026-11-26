@@ -1,5 +1,6 @@
 // The one place a StrudelMirror is constructed (architecture §2.1, promoted from
 // spikes/s2-editors/src/oakStrudel.ts with every gotcha of docs/spikes.md s2).
+import { isolateHistory } from "@codemirror/commands";
 import { setDiagnostics } from "@codemirror/lint";
 import { Compartment, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -590,9 +591,16 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
     getCode: () => view.state.doc.toString(),
     setCode(code, setOpts) {
       if (disposed) return;
+      const undoable = setOpts?.undoable ?? true;
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: code },
-        annotations: [programmatic.of(true), Transaction.addToHistory.of(setOpts?.undoable ?? true)],
+        // An undoable replacement is its own history event: CodeMirror would otherwise join it to typing from the
+        // last 500 ms, and one undo would take back both.
+        annotations: [
+          programmatic.of(true),
+          Transaction.addToHistory.of(undoable),
+          ...(undoable ? [isolateHistory.of("full")] : []),
+        ],
       });
       opts.onChange?.(code);
     },

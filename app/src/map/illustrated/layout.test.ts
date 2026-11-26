@@ -10,6 +10,7 @@ import { layoutIllustratedOak } from "./layout.ts";
 import { treeNeighbour } from "./navigation.ts";
 
 const layout = layoutIllustratedOak(fixtureGraph);
+const treeLayout = layout;
 const directions = ["up", "down", "left", "right"] as const;
 
 describe("authored oak geometry", () => {
@@ -97,6 +98,8 @@ describe("authored oak geometry", () => {
 });
 
 describe("navigation in the tree", () => {
+  // As drawn when no walkthrough's local files exist: IllustratedOakMap keeps only visible walkthrough slots.
+  const layout = { ...treeLayout, walkthroughs: [] };
   test("every leaf can reach every other leaf with arrows", () => {
     for (const start of layout.nodes) {
       const seen = new Set([start.id]);

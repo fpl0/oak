@@ -66,5 +66,7 @@ export const OAK_CAPSTONE_UNITS: Readonly<Record<string, string>> = {
   AC2: "A2",
 };
 
-// Walkthrough attachments are authored after the pilot is ready; never an unlock table.
-export const OAK_WALKTHROUGH_UNITS: Readonly<Record<string, string>> = {};
+// Walkthrough attachments are authored after the pilot is ready; never an unlock table. Each unit is
+// placementUnit (content/walkthroughs/derive.ts) of the walkthrough's tools. A walkthrough is drawn only when its
+// local files exist, so wt.sample (whose files only tests write) never shows in an ordinary install.
+export const OAK_WALKTHROUGH_UNITS: Readonly<Record<string, string>> = { "wt.sample": "U02" };
