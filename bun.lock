@@ -27,14 +27,14 @@
         "@oak/srs": "workspace:*",
         "@oak/strudel": "workspace:*",
         "@oak/theory": "workspace:*",
-        "@strudel/codemirror": "1.3.0",
-        "@strudel/core": "1.2.6",
-        "@strudel/draw": "1.2.6",
-        "@strudel/mini": "1.2.6",
-        "@strudel/soundfonts": "1.3.0",
-        "@strudel/tonal": "1.2.6",
-        "@strudel/transpiler": "1.2.6",
-        "@strudel/webaudio": "1.3.0",
+        "@strudel/codemirror": "file:vendor/strudel/b8b59d9/codemirror.tgz",
+        "@strudel/core": "file:vendor/strudel/b8b59d9/core.tgz",
+        "@strudel/draw": "file:vendor/strudel/b8b59d9/draw.tgz",
+        "@strudel/mini": "file:vendor/strudel/b8b59d9/mini.tgz",
+        "@strudel/soundfonts": "file:vendor/strudel/b8b59d9/soundfonts.tgz",
+        "@strudel/tonal": "file:vendor/strudel/b8b59d9/tonal.tgz",
+        "@strudel/transpiler": "file:vendor/strudel/b8b59d9/transpiler.tgz",
+        "@strudel/webaudio": "file:vendor/strudel/b8b59d9/webaudio.tgz",
         "@tanstack/react-query": "5.107.1",
         "@tanstack/react-router": "1.170.46",
         "@xstate/react": "6.1.0",
@@ -47,7 +47,7 @@
         "react": "19.3.1",
         "react-dom": "19.3.1",
         "signalsmith-stretch": "1.3.2",
-        "superdough": "1.3.0",
+        "superdough": "file:vendor/strudel/b8b59d9/superdough.tgz",
         "tonal": "6.5.1",
         "ts-fsrs": "6.0.0",
         "wavesurfer.js": "8.0.5",
@@ -135,6 +135,17 @@
   },
   "patchedDependencies": {
     "@kabelsalat/web@0.4.1": "patches/@kabelsalat%2Fweb@0.4.1.patch",
+  },
+  "overrides": {
+    "@strudel/codemirror": "file:vendor/strudel/b8b59d9/codemirror.tgz",
+    "@strudel/core": "file:vendor/strudel/b8b59d9/core.tgz",
+    "@strudel/draw": "file:vendor/strudel/b8b59d9/draw.tgz",
+    "@strudel/mini": "file:vendor/strudel/b8b59d9/mini.tgz",
+    "@strudel/soundfonts": "file:vendor/strudel/b8b59d9/soundfonts.tgz",
+    "@strudel/tonal": "file:vendor/strudel/b8b59d9/tonal.tgz",
+    "@strudel/transpiler": "file:vendor/strudel/b8b59d9/transpiler.tgz",
+    "@strudel/webaudio": "file:vendor/strudel/b8b59d9/webaudio.tgz",
+    "superdough": "file:vendor/strudel/b8b59d9/superdough.tgz",
   },
   "packages": {
     "@anthropic-ai/sdk": ["@anthropic-ai/sdk@1.8.0", "", { "dependencies": { "@opentelemetry/api": "^1.4.1", "json-schema-to-ts": "^3.1.1", "standardwebhooks": "^1.0.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-yDOArk2+Qpd/djEKmZjrv7JZ+pn5iBHARJ9PAdvfhGf4H5wNqTgY/2K0/yDKdQdm8G8hrNQchMlBAHpPK7yBfg=="],
@@ -391,21 +402,21 @@
 
     "@stablelib/base64": ["@stablelib/base64@1.0.1", "", {}, "sha512-1bnPQqSxSuc3Ii6MhBysoWCg58j97aUjuCSZrGSmDxNqtytIi0k8utUenAwTZN4V5mXXYGsVUI9zeBqy+jBOSQ=="],
 
-    "@strudel/codemirror": ["@strudel/codemirror@1.3.0", "", { "dependencies": { "@codemirror/autocomplete": "^6.18.4", "@codemirror/commands": "^6.8.0", "@codemirror/lang-javascript": "^6.2.2", "@codemirror/language": "^6.10.8", "@codemirror/search": "^6.5.8", "@codemirror/state": "^6.5.1", "@codemirror/view": "^6.36.2", "@lezer/highlight": "^1.2.1", "@nanostores/persistent": "^0.10.2", "@replit/codemirror-emacs": "^6.1.0", "@replit/codemirror-vim": "^6.3.0", "@replit/codemirror-vscode-keymap": "^6.0.2", "@strudel/core": "1.2.6", "@strudel/draw": "1.2.6", "@strudel/tonal": "1.2.6", "@strudel/transpiler": "1.2.6", "@tonaljs/tonal": "^4.10.0", "nanostores": "^0.11.3", "superdough": "1.3.0" } }, "sha512-Bv6TkmaCtyjbPY/G9r214vQq4VyAp4ZQuTQS60zjlp2YXbYJX4H7piM+roOEqczR4lqE4yYxfdg83jEubY+1zA=="],
+    "@strudel/codemirror": ["@strudel/codemirror@vendor/strudel/b8b59d9/codemirror.tgz", { "dependencies": { "@codemirror/autocomplete": "^6.18.4", "@codemirror/commands": "^6.8.0", "@codemirror/lang-javascript": "^6.2.2", "@codemirror/language": "^6.10.8", "@codemirror/search": "^6.5.8", "@codemirror/state": "^6.5.1", "@codemirror/view": "^6.36.2", "@lezer/highlight": "^1.2.1", "@nanostores/persistent": "^0.10.2", "@replit/codemirror-emacs": "^6.1.0", "@replit/codemirror-vim": "^6.3.0", "@replit/codemirror-vscode-keymap": "^6.0.2", "@strudel/core": "1.2.6-main.b8b59d9", "@strudel/draw": "1.2.6-main.b8b59d9", "@strudel/transpiler": "1.2.6-main.b8b59d9", "nanostores": "^0.11.3" } }, "sha512-DaeuF5x7QXt1qT9krpDpn42xrcxMI5rFJbsbvmmY6eUUu6Q9ch3ZvizlSbGY1n+Ss7swxf6fBJWFBM6aJuii1Q=="],
 
-    "@strudel/core": ["@strudel/core@1.2.6", "", { "dependencies": { "@kabelsalat/web": "^0.4.1", "fraction.js": "^5.2.1" } }, "sha512-FA5Kxv3U+UhNRLIeuEpXck2o2J5AjHZbkAdSAK9Q2N3Az1G9Vnc+bXXfgDFyY3yRH9mXXQvTerz8jr876pGGng=="],
+    "@strudel/core": ["@strudel/core@vendor/strudel/b8b59d9/core.tgz", { "dependencies": { "fraction.js": "^5.2.1" } }, "sha512-sqqK+Zqyo6y9TrgJhT5ChOPsBJ+v/FGWDapD30BvTEKUwDGAkodOulrVvqN1TFFNfjgJGJtmxU6/bpf5XKeOsg=="],
 
-    "@strudel/draw": ["@strudel/draw@1.2.6", "", { "dependencies": { "@strudel/core": "1.2.6" } }, "sha512-7UPJ4xgDi2bt12KWSVAEt4rZjcOajxhHBJikvNA3LQT5IA/FTfD+TRSNu0CSB7zhmFM0Njgq6t7ttgsC8fdKCg=="],
+    "@strudel/draw": ["@strudel/draw@vendor/strudel/b8b59d9/draw.tgz", { "dependencies": { "@strudel/core": "1.2.6-main.b8b59d9" } }, "sha512-j7fx9Z3YyI3XDehZXmb9ONWkE7MTIoNwIf73X45F8UXHfXTq+n5NhTRAf7VB22PrVMSY52TrkFz4A1zsYDFWkA=="],
 
-    "@strudel/mini": ["@strudel/mini@1.2.6", "", { "dependencies": { "@strudel/core": "1.2.6" } }, "sha512-I5GFPLHI3TPcJuD2RdDcurA+lTogaSQ0TB+EimKTgEtSAbU6ZMEkSUOXZIFO5eaAcJcMucgKaBcmTKpD4oZjPA=="],
+    "@strudel/mini": ["@strudel/mini@vendor/strudel/b8b59d9/mini.tgz", { "dependencies": { "@strudel/core": "1.2.6-main.b8b59d9" } }, "sha512-PoAD2seKyTsqJnv7kpWO4mhYhA8M7yGbiCx9+p7dZ9vutYwx6/jKZCo1/GGMGchLCPO39RKTGk8telnWykOvzw=="],
 
-    "@strudel/soundfonts": ["@strudel/soundfonts@1.3.0", "", { "dependencies": { "@strudel/core": "1.2.6", "@strudel/webaudio": "1.3.0", "sfumato": "^0.1.2", "soundfont2": "^0.5.0" } }, "sha512-gr92e5gC+57KKqRolZYu0Qf7McKfrY9URHCp7UxpMhnd39utKekfBnD8WLnvv5jrYmbBuKvx/IYpaIxo51CgXQ=="],
+    "@strudel/soundfonts": ["@strudel/soundfonts@vendor/strudel/b8b59d9/soundfonts.tgz", { "dependencies": { "@strudel/core": "1.2.6-main.b8b59d9", "@strudel/webaudio": "1.3.0-main.b8b59d9", "sfumato": "^0.1.2", "soundfont2": "^0.5.0" } }, "sha512-hLkj7cBfsRFfnSmdm8s607sPGLerQp+f/fmjrzD+kOldru2XPf5+N3hM4Kk3oPEmE8M7bpGwYyXzAAjFJIBF8w=="],
 
-    "@strudel/tonal": ["@strudel/tonal@1.2.6", "", { "dependencies": { "@strudel/core": "1.2.6", "@tonaljs/tonal": "^4.10.0", "chord-voicings": "^0.0.1", "webmidi": "^3.1.12" } }, "sha512-I2ev0IJFmqvDt/vFkL8vIDXNanK5EZF+MNhlio3nHt1d6ngZZJyCNzC1OxoaiQKxZNN7+mpGIC3Cx/zcBC3weQ=="],
+    "@strudel/tonal": ["@strudel/tonal@vendor/strudel/b8b59d9/tonal.tgz", { "dependencies": { "@strudel/core": "1.2.6-main.b8b59d9", "@tonaljs/tonal": "^4.10.0", "chord-voicings": "^0.0.1", "webmidi": "^3.1.12" } }, "sha512-AOmcVyLns0F20A+m87gkhu/nt7Qzs0bwBq5IsYfvA5QLzL0dIGQYZL1vc9CJ4w1IgD4bXYDvvEDdjhl7XqNfUw=="],
 
-    "@strudel/transpiler": ["@strudel/transpiler@1.2.6", "", { "dependencies": { "@strudel/core": "1.2.6", "@strudel/mini": "1.2.6", "acorn": "^8.14.0", "escodegen": "^2.1.0", "estree-walker": "^3.0.3" } }, "sha512-NzmyQDS4BqjafOPzHGFowxILDx3ZRAPD47YszxNaPB7PggMA2rMo9t3rLz80G0GxA0ZAyMbVMR3px9jDWnJ5hg=="],
+    "@strudel/transpiler": ["@strudel/transpiler@vendor/strudel/b8b59d9/transpiler.tgz", { "dependencies": { "@strudel/core": "1.2.6-main.b8b59d9", "@strudel/mini": "1.2.6-main.b8b59d9", "acorn": "^8.14.0", "escodegen": "^2.1.0", "estree-walker": "^3.0.3" } }, "sha512-pMm4l1KiVBXJsJPVQ6f0kasvg1zkJ4Sjk7Xo+Fr82Kg/dTNxYepx0NMHZwtTdE1TSDrtGfXpv2+9l9UdVlVovA=="],
 
-    "@strudel/webaudio": ["@strudel/webaudio@1.3.0", "", { "dependencies": { "@strudel/core": "1.2.6", "@strudel/draw": "1.2.6", "superdough": "1.3.0", "supradough": "1.2.4" } }, "sha512-H23KJfxA5l2woG0TwNf+VMvjbj9SwR1y1qgzJW26Z35/9c5pbVs2IHPUpFwP0dWoA/4dmG2cmTMwI1e/TL8kGA=="],
+    "@strudel/webaudio": ["@strudel/webaudio@vendor/strudel/b8b59d9/webaudio.tgz", { "dependencies": { "@strudel/core": "1.2.6-main.b8b59d9", "@strudel/draw": "1.2.6-main.b8b59d9", "superdough": "1.3.0-main.b8b59d9" } }, "sha512-zrlHCsFRSrc4OKErGRFyKtbErr2wlf8zQOqYrdHnaa/EiK1OtOT8lZ3z79yF7+yw8sOoa13uhf7PI+XAHmHjxA=="],
 
     "@tailwindcss/node": ["@tailwindcss/node@4.3.5", "", { "dependencies": { "@jridgewell/remapping": "^2.3.5", "enhanced-resolve": "^5.24.5", "jiti": "^2.7.0", "lightningcss": "1.33.0", "magic-string": "^1.1.0", "source-map-js": "^1.2.1", "tailwindcss": "4.3.5" } }, "sha512-yT53FzV4ke0cr/BguDxhWMpm5MJu1O2muzk+tKw6lKHjODAsYArBbWwFbJiaksfzFv1tpkO9QHGzmfs1hJT66g=="],
 
@@ -1015,11 +1026,9 @@
 
     "style-to-object": ["style-to-object@2.0.2", "", { "dependencies": { "inline-style-parser": "0.2.9" } }, "sha512-QmbXPUylqU80HAgTOJeEOdbA40W9KtxmjMhQy+tq+b8F2aoh3aQLuy82hh2jm2qsC9hR9eI0+eQidTMydKcqRA=="],
 
-    "superdough": ["superdough@1.3.0", "", { "dependencies": { "@kabelsalat/lib": "^0.4.1", "nanostores": "^0.11.3" } }, "sha512-LhmsrErcv9EMFNb79+3tvn6h7WgzKp4yRe1XtT2+eRY9oEpV4Jz0nb9Dxil3OLaNhQ6V2FuwPWBLQJb2aVtwuQ=="],
+    "superdough": ["superdough@vendor/strudel/b8b59d9/superdough.tgz", { "dependencies": { "@kabelsalat/lib": "^0.4.1", "@kabelsalat/web": "^0.4.1", "nanostores": "^0.11.3" } }, "sha512-h+UiNhpxVK43xEMgJDEOd4VHxWKdQT6LE7rprO5mvszu38TPgoR4ksj92HOpgveYulSWA4nMEUL8twhknjOvNw=="],
 
     "supports-color": ["supports-color@10.2.2", "", {}, "sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g=="],
-
-    "supradough": ["supradough@1.2.4", "", {}, "sha512-/v3cL9fq05QCQVwbttLHNZcjyyFFz5wdKvg3j6V6moRXpDlQG89l8dQtUIpQvHsxYI5sXNod9rh5bf+Y4NMGeA=="],
 
     "tailwindcss": ["tailwindcss@4.3.5", "", {}, "sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ=="],
 

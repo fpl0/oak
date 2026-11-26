@@ -14,3 +14,5 @@ coverage/
 .tanstack/
 # A walkthrough's local files (the creator's video, step code, samples) never enter the repo.
 walkthrough-local/
+# Strudel source unpacked by scripts/strudel/build.ts (a cache; the packed tarballs beside it are committed).
+vendor/strudel/.src/

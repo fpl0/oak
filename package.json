@@ -41,6 +41,8 @@
     "theory": "bun packages/theory/src/cli.bun.ts",
     "sounds:mirror": "bun scripts/sounds/mirror.ts",
     "sounds:check": "bun scripts/sounds/check.ts",
+    "strudel:build": "bun scripts/strudel/build.ts",
+    "strudel:bump": "bun scripts/strudel/bump.ts",
     "tutor:smoke": "bun server/src/tutor/backends/cli/live-smoke.ts",
     "db:backup": "bun scripts/db/backup.ts",
     "postinstall": "bun scripts/check-deps.ts"
@@ -68,14 +70,14 @@
     "@oak/srs": "workspace:*",
     "@oak/strudel": "workspace:*",
     "@oak/theory": "workspace:*",
-    "@strudel/codemirror": "1.3.0",
-    "@strudel/core": "1.2.6",
-    "@strudel/draw": "1.2.6",
-    "@strudel/mini": "1.2.6",
-    "@strudel/soundfonts": "1.3.0",
-    "@strudel/tonal": "1.2.6",
-    "@strudel/transpiler": "1.2.6",
-    "@strudel/webaudio": "1.3.0",
+    "@strudel/codemirror": "file:vendor/strudel/b8b59d9/codemirror.tgz",
+    "@strudel/core": "file:vendor/strudel/b8b59d9/core.tgz",
+    "@strudel/draw": "file:vendor/strudel/b8b59d9/draw.tgz",
+    "@strudel/mini": "file:vendor/strudel/b8b59d9/mini.tgz",
+    "@strudel/soundfonts": "file:vendor/strudel/b8b59d9/soundfonts.tgz",
+    "@strudel/tonal": "file:vendor/strudel/b8b59d9/tonal.tgz",
+    "@strudel/transpiler": "file:vendor/strudel/b8b59d9/transpiler.tgz",
+    "@strudel/webaudio": "file:vendor/strudel/b8b59d9/webaudio.tgz",
     "@tanstack/react-query": "5.107.1",
     "@tanstack/react-router": "1.170.46",
     "@xstate/react": "6.1.0",
@@ -88,7 +90,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "signalsmith-stretch": "1.3.2",
-    "superdough": "1.3.0",
+    "superdough": "file:vendor/strudel/b8b59d9/superdough.tgz",
     "tonal": "6.5.1",
     "ts-fsrs": "6.0.0",
     "wavesurfer.js": "8.0.5",
@@ -126,5 +128,16 @@
   },
   "patchedDependencies": {
     "@kabelsalat/web@0.4.1": "patches/@kabelsalat%2Fweb@0.4.1.patch"
+  },
+  "overrides": {
+    "@strudel/codemirror": "file:vendor/strudel/b8b59d9/codemirror.tgz",
+    "@strudel/core": "file:vendor/strudel/b8b59d9/core.tgz",
+    "@strudel/draw": "file:vendor/strudel/b8b59d9/draw.tgz",
+    "@strudel/mini": "file:vendor/strudel/b8b59d9/mini.tgz",
+    "@strudel/soundfonts": "file:vendor/strudel/b8b59d9/soundfonts.tgz",
+    "@strudel/tonal": "file:vendor/strudel/b8b59d9/tonal.tgz",
+    "@strudel/transpiler": "file:vendor/strudel/b8b59d9/transpiler.tgz",
+    "@strudel/webaudio": "file:vendor/strudel/b8b59d9/webaudio.tgz",
+    "superdough": "file:vendor/strudel/b8b59d9/superdough.tgz"
   }
 }
