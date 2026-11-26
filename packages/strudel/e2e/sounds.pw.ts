@@ -483,6 +483,31 @@ test("Service Worker: CacheFirst /sounds/*, precache of the whole pack, sounds s
   const stats = await sw({ type: "stats" });
   expect(stats.soundsFromCache).toBeGreaterThan(0);
 
+  // Strudel main: superdough's `initAudio` imports kabelsalat lazily (a chunk this dev page has not loaded yet; the
+  // app's warm-shell caches it from the build manifest, this page has none). Offline before audio ever started, the
+  // unlock fails; it must not be remembered: back online, the next play unlocks and sounds, and loads that chunk
+  // through the worker (docs/spikes.md s-main).
+  const playOnce = (id: string) =>
+    page.evaluate(async (id) => {
+      const w = window as unknown as W;
+      await w.__oak.oak.ready;
+      const e = w.__oak.mountImperative(id, "");
+      e.setCode('drums: s("bd rd sd rd").bank("jazzkit")');
+      const out = await e.play();
+      const level = await w.__oak.maxLevel(1200);
+      e.stop();
+      return { ok: out.ok, rms: level.rms };
+    }, id);
+  await page.context().setOffline(true);
+  try {
+    await playOnce("oak_unlock_offline_0_");
+  } finally {
+    await page.context().setOffline(false);
+  }
+  const online = await playOnce("oak_unlock_online_0_");
+  expect(online.ok).toBe(true);
+  expect(online.rms).toBeGreaterThan(0.01);
+
   // Offline reload: the page, the prebake and the U03–U04 sounds all come from the worker's caches.
   await page.context().setOffline(true);
   try {

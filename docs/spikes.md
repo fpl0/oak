@@ -1168,7 +1168,19 @@ Oak moved from npm `@strudel/*` 1.2.6 / `superdough` 1.3.0 to packages packed fr
 - Each package's `main` is a Vite-built `dist/index.mjs` (1.2.6 shipped sources). `@strudel/webaudio`'s bundle
   inlines its own copy of `superdough/superdoughoutput.mjs` (the `SuperdoughAudioController` used by
   `renderPatternAudio`) and of superdough's `errorLogger`; everything else comes from the one `superdough`.
-- `superdough` imports `@kabelsalat/web` lazily (only for kabelsalat code); `@strudel/core` no longer depends on it.
+- `superdough` imports `@kabelsalat/web` lazily, but on every `initAudio` (it builds a `SalatRepl({ localScope:
+  true })` there, after the worklets), not only for kabelsalat code; `@strudel/core` no longer depends on it. Found
+  by the gate's e2e run (Task 3), two consequences:
+  - The import is a separate chunk. A page that has not started audio online lacks it offline, and `initAudio`
+    rejects. Oak's `unlock` remembered the rejected init (`initAudio ??=`), so audio stayed locked for good on that
+    page; it now forgets a failed init and the next gesture retries (Chrome retries a failed dynamic import).
+    `sounds.pw.ts` "Service Worker" plays offline before audio ever started, then online: RED (silent) before the
+    fix, GREEN after. The app's warm-shell caches the chunk from the build manifest (`assets/dist-*.js`, a dynamic
+    entry), so an installed app has it offline.
+  - The `SalatRepl` adds one window `message` listener (`KABELSALAT_SET_CONTROL`) per `initAudio`; Oak calls it once
+    per page. With superdough's `strudel-stop` and codemirror's `cm-slider` listeners (both in 1.3.0 too) that is
+    three per page, none per editor: `editors.pw.ts` "dispose is complete" allows 3 (was 2; its 20 samples must
+    still be equal).
 - `process.env.NODE_ENV` is read by the bundles of core, superdough and webaudio: the Vite `define` stays.
 - `optimizeDeps.include` needs nothing new: every listed package still exists and a production `vite build` (into a
   scratch directory) passes. The dev server's pre-bundle itself was not run.

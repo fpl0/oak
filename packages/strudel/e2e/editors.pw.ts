@@ -301,7 +301,10 @@ test("dispose is complete: 20 mount/unmount cycles leave no listener, view or in
   console.log(JSON.stringify(samples.map((s) => s.win)));
   for (const s of samples.slice(1)) expect(s).toEqual(samples[0]);
   expect(samples[0]?.views).toBe(0);
-  expect(samples[0]?.win.message ?? 0).toBeLessThanOrEqual(2); // only the adapter-independent ones (vite, react)
+  // Only the ones Strudel adds once per page, none per editor: superdough's "strudel-stop" and codemirror's "cm-slider"
+  // at import, and (Strudel main) the kabelsalat SalatRepl that superdough's `initAudio` builds, which Oak calls once
+  // (docs/spikes.md s-main). The leak check proper is the 20 samples above being equal.
+  expect(samples[0]?.win.message ?? 0).toBeLessThanOrEqual(3);
   expect(errors.filter((e) => !/oak: editor was disposed/.test(e))).toEqual([]);
 });
 

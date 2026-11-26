@@ -430,7 +430,7 @@
         "diffDb": -3.6,
         "repeatDb": -149.2,
         "spectralDb": -10.2,
-        "spectralRepeatDb": -168.4,
+        "spectralRepeatDb": -168.6,
         "width": [
           0,
           0
@@ -492,9 +492,9 @@
         "code": "note(\"<[c4,e4,g4] [c4,f4,a4]>\").s(\"sawtooth\").lpf(900).gain(.3).lprate(.5).lpdepth(.6)",
         "audible": true,
         "diffDb": -14.2,
-        "repeatDb": -149.9,
+        "repeatDb": -146.9,
         "spectralDb": -32.7,
-        "spectralRepeatDb": -171.5,
+        "spectralRepeatDb": -168.8,
         "width": [
           0,
           0
@@ -553,10 +553,10 @@
         "base": "note(\"<[c4,e4,g4] [c4,f4,a4]>\").s(\"sawtooth\").gain(.3)",
         "code": "note(\"<[c4,e4,g4] [c4,f4,a4]>\").s(\"sawtooth\").gain(.3).lprate(1)",
         "audible": false,
-        "diffDb": -149.7,
+        "diffDb": -146.8,
         "repeatDb": -146.8,
-        "spectralDb": -171.7,
-        "spectralRepeatDb": -168.8,
+        "spectralDb": -168.7,
+        "spectralRepeatDb": -168.7,
         "width": [
           0,
           0
@@ -649,26 +649,26 @@
         "base": "note(\"<[c3,g3,e4] [f3,c4,a4]>\").s(\"supersaw\").lpf(2000).gain(.25).detune(0)",
         "code": "note(\"<[c3,g3,e4] [f3,c4,a4]>\").s(\"supersaw\").lpf(2000).gain(.25).detune(.4)",
         "audible": true,
-        "diffDb": 2.8,
-        "repeatDb": 1.8,
-        "spectralDb": -7.1,
-        "spectralRepeatDb": -22.6,
+        "diffDb": 3.5,
+        "repeatDb": 2.5,
+        "spectralDb": -6.2,
+        "spectralRepeatDb": -28.1,
         "width": [
-          0.276,
-          0.334
+          0.259,
+          0.33
         ],
-        "levelDb": -1.1,
+        "levelDb": -0.3,
         "centroidHz": [
-          1103,
-          1175
+          1088,
+          1157
         ],
         "balance": [
-          0.17,
-          0.12
+          0.12,
+          0.11
         ],
         "tail": [
-          0.2817,
-          0.2974
+          0.2746,
+          0.3149
         ]
       },
       {
@@ -713,26 +713,26 @@
         "base": "n(\"<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>\").scale(\"C4:major\").s(\"sawtooth\")",
         "code": "n(\"<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>\").scale(\"C4:major\").s(\"supersaw\")",
         "audible": true,
-        "diffDb": 2.4,
-        "repeatDb": 1.5,
+        "diffDb": 2.3,
+        "repeatDb": 0.9,
         "spectralDb": -8.7,
-        "spectralRepeatDb": -17.3,
+        "spectralRepeatDb": -13.2,
         "width": [
           0,
-          0.353
+          0.374
         ],
-        "levelDb": -1.8,
+        "levelDb": -2,
         "centroidHz": [
           3878,
-          4840
+          4477
         ],
         "balance": [
           0,
-          0.16
+          0.13
         ],
         "tail": [
           0.2503,
-          0.3166
+          0.26
         ]
       },
       {
@@ -776,10 +776,10 @@
         "base": "n(\"<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>\").scale(\"C4:major\").s(\"piano\")",
         "code": "n(\"<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>\").scale(\"C4:major\").s(\"piano\").fm(4)",
         "audible": false,
-        "diffDb": -144.9,
-        "repeatDb": -144.8,
-        "spectralDb": -165.3,
-        "spectralRepeatDb": -165.1,
+        "diffDb": -143.9,
+        "repeatDb": -144.4,
+        "spectralDb": -164.1,
+        "spectralRepeatDb": -164.6,
         "width": [
           0.703,
           0.703
@@ -905,9 +905,9 @@
         "code": "stack(s(\"bd ~ ~ bd ~ ~ bd ~\").gain(.8), s(\"~ sd ~ sd\").gain(.7), n(\"<[0 ~ 0 ~] [5 ~ 5 ~]>\").scale(\"A1:minor\").s(\"fingerbass\").lpf(800), chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).compressor(\"-20:4:10:.005:.1\"))",
         "audible": true,
         "diffDb": -1.6,
-        "repeatDb": -141.3,
+        "repeatDb": -141.2,
         "spectralDb": -4,
-        "spectralRepeatDb": -163.5,
+        "spectralRepeatDb": -164.5,
         "width": [
           0,
           0
@@ -937,9 +937,9 @@
         "code": "stack(s(\"bd ~ ~ bd ~ ~ bd ~\").gain(.8), s(\"~ sd ~ sd\").gain(.7), n(\"<[0 ~ 0 ~] [5 ~ 5 ~]>\").scale(\"A1:minor\").s(\"fingerbass\").lpf(800), chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).postgain(.5))",
         "audible": true,
         "diffDb": -14.9,
-        "repeatDb": -143.6,
+        "repeatDb": -144.1,
         "spectralDb": -12.1,
-        "spectralRepeatDb": -160.9,
+        "spectralRepeatDb": -161.4,
         "width": [
           0,
           0
@@ -968,10 +968,10 @@
         "base": "stack(chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).orbit(1), s(\"~ bd ~ ~ bd ~ bd ~\").orbit(2))",
         "code": "stack(chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).orbit(1), s(\"~ bd ~ ~ bd ~ bd ~\").orbit(2).duckorbit(1))",
         "audible": true,
-        "diffDb": -18.4,
-        "repeatDb": -36,
-        "spectralDb": -26.1,
-        "spectralRepeatDb": -51.5,
+        "diffDb": -18.5,
+        "repeatDb": -32.1,
+        "spectralDb": -26.3,
+        "spectralRepeatDb": -49.4,
         "width": [
           0,
           0
@@ -979,7 +979,7 @@
         "levelDb": -0.1,
         "centroidHz": [
           1892,
-          1860
+          1904
         ],
         "balance": [
           0,
@@ -987,7 +987,7 @@
         ],
         "tail": [
           0.3205,
-          0.3244
+          0.3239
         ]
       },
       {
@@ -1001,9 +1001,9 @@
         "code": "stack(s(\"bd ~ ~ bd ~ ~ bd ~\").gain(.8), s(\"~ sd ~ sd\").gain(.7), n(\"<[0 ~ 0 ~] [5 ~ 5 ~]>\").scale(\"A1:minor\").s(\"fingerbass\").lpf(800), chord(\"<Am7 F^7>\").voicing().s(\"rhodes\").gain(.5).pan(.25))",
         "audible": true,
         "diffDb": -16.1,
-        "repeatDb": -144.3,
+        "repeatDb": -144.1,
         "spectralDb": -15.2,
-        "spectralRepeatDb": -165,
+        "spectralRepeatDb": -164.7,
         "width": [
           0,
           0.101
@@ -1781,8 +1781,8 @@
     "rule": "JC4's longest piece (wave7-fixtures.ts jc4Ballad: 32 bars at 60 BPM, 128 s; brushes, two-feel upright, rootless Rhodes, a vibes melody): rendered offline faster than real time by the production prebake (the CPU headroom; the whole wall clock counted, setup included), then 8 s live at 8× its tempo: no underrun, no skipped or missing sound, no late event, no stall over 200 ms, no 300 ms under −50 dBFS",
     "ok": true,
     "audioSec": 130,
-    "renderMs": 15694,
-    "graphMs": 15491,
+    "renderMs": 20518,
+    "graphMs": 20309,
     "haps": 552,
     "longTasks": [],
     "late": 0,
@@ -1790,8 +1790,8 @@
     "notFound": 0,
     "underruns": 0,
     "longestGapMs": 0,
-    "realtimeFactor": 8.4,
-    "wallFactor": 8.3
+    "realtimeFactor": 6.4,
+    "wallFactor": 6.3
   },
   "jazz": {
     "rule": "ride at 160 BPM: on beats 2 and 4 the 25 ms after the swung 'and' (2/3 of the beat) carry 6 dB more than the 25 ms after the straight one, and the straight pattern the reverse; brushes (tap, slap, swish) and the ride each louder than −45 LUFS and within 15 LU of the ride; the upright's walk (band.swing-two-five in F, 200 BPM): each quarter's first 50 ms over the 50 ms before it; every voice of every voicing changes the chord by more than −12 dB when taken out (the gate of the sevenths in Wave 6) — a shell's root on the Rhodes, which doubles the Band's bass, is recorded only — four-note voicings of one sound within 4 LU, no clipping",

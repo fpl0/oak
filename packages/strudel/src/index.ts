@@ -235,8 +235,16 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
           );
         }
         if (ctx.state !== "running") return false;
+        // Shared while it runs, forgotten if it fails (Strudel main's initAudio imports kabelsalat lazily, so it can
+        // fail offline): a rejected init remembered here would keep audio locked for good.
         initAudio ??= webaudio.initAudio({ maxPolyphony: 128 }) as Promise<void>;
-        await initAudio;
+        const init = initAudio;
+        try {
+          await init;
+        } catch (e) {
+          if (initAudio === init) initAudio = null;
+          throw e;
+        }
         master.attachSuperdough();
         unlocked = true;
         audio.set(mapState());
