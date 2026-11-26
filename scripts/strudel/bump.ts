@@ -9,7 +9,7 @@
 // for the fixes.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   build,
@@ -87,16 +87,6 @@ async function main(): Promise<void> {
     rmSync(join(VENDOR_DIR, oldShort), { recursive: true, force: true });
   }
 
-  // Bun's isolated store keeps the previous pin's entries, which the singleton check (postinstall) would count:
-  // drop the packed packages' entries so the install lays down only the new ones.
-  const store = join(ROOT, "node_modules/.bun");
-  if (existsSync(store)) {
-    const prefixes = pin.packages.map((p) => `${npmNameOf(p).replace("/", "+")}@`);
-    for (const entry of readdirSync(store)) {
-      if (prefixes.some((pre) => entry.startsWith(pre)))
-        rmSync(join(store, entry), { recursive: true, force: true });
-    }
-  }
   if (run("bun", ["install"]) !== 0) throw new Error("bun install failed");
   const check = run("bun", ["run", "check:changed"]);
   if (check !== 0) {
