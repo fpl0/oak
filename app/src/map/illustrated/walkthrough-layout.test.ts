@@ -9,8 +9,8 @@ import { layoutIllustratedOak } from "./layout.ts";
 import { TreeDrawing } from "./TreeDrawing.tsx";
 
 test("walkthrough at U05 leaves every leaf, acorn and B-side untouched and has its own space", () => {
-  expect(OAK_WALKTHROUGH_UNITS).toEqual({});
-  const before = layoutIllustratedOak(fixtureGraph);
+  expect(OAK_WALKTHROUGH_UNITS).toEqual({ "wt.switch-angel-trance-again": "A2" });
+  const before = layoutIllustratedOak(fixtureGraph, {});
   const after = layoutIllustratedOak(fixtureGraph, { "wt.test": "U05" });
   expect(after.nodes).toEqual(before.nodes);
   expect(after.acorns).toEqual(before.acorns);

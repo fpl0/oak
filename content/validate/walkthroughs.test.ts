@@ -3,9 +3,9 @@
 // that the creator's files (video, step code, samples) never enter the public repo.
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   defineWalkthrough,
   ID_PATTERNS,
@@ -13,9 +13,14 @@ import {
   isDescriptive,
   type WalkthroughDef,
 } from "@oak/content-kit";
+import { stepFacts } from "@oak/grader";
+import { indexToolbox } from "../../packages/grader/src/lint/toolbox.ts";
 import { registries } from "../index.ts";
+import { OAK_WALKTHROUGH_UNITS } from "../oak.layout.ts";
+import { toolbox } from "../toolbox.ts";
 import { SAMPLE_WALKTHROUGH } from "../walkthroughs/_sample/def.ts";
 import { writeSampleWalkthrough } from "../walkthroughs/_sample/fixture.ts";
+import { placementUnit } from "../walkthroughs/derive.ts";
 import { walkthroughById, walkthroughs } from "../walkthroughs/index.ts";
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -301,5 +306,50 @@ describe("Oak's sample walkthrough", () => {
   test("the test video stays small", () => {
     const video = SAMPLE_WALKTHROUGH.files.find((f) => f.kind === "video");
     expect(video?.bytes).toBeLessThanOrEqual(100_000);
+  });
+});
+
+/** A walkthrough's local folder, as scripts/walkthroughs/check-lib.ts `walkthroughRoot` finds it. */
+const localRoot = (id: string): string =>
+  join(resolve(process.env.OAK_DATA_DIR?.trim() || join(homedir(), ".oak")), "walkthroughs", id);
+
+describe("the walkthroughs' committed facts", () => {
+  const index = indexToolbox(toolbox);
+  // The sample's files are written by its fixture (tested above); the others are local only, in ~/.oak.
+  for (const w of walkthroughs.filter((x) => x.id !== "wt.sample")) {
+    const root = localRoot(w.id);
+    const present = existsSync(join(root, "steps"));
+    const name = present
+      ? `committed facts match the local step files (${w.id})`
+      : `committed facts match the local step files (${w.id}: skipped, no local steps/ in ${root})`;
+    test.skipIf(!present)(name, () => {
+      for (const step of w.steps) {
+        const bytes = new Uint8Array(readFileSync(join(root, step.file)));
+        // `uncatalogued` lists the helper's names too (WalkthroughStep), so no helper names are passed.
+        const facts = stepFacts(new TextDecoder().decode(bytes), index, []);
+        expect([step.file, sha256(bytes), facts.toolsUsed, facts.uncatalogued]).toEqual([
+          step.file,
+          step.sha256,
+          step.toolsUsed,
+          step.uncatalogued,
+        ]);
+        const declared = w.files.find((f) => f.path === step.file);
+        expect([step.file, declared?.sha256, declared?.bytes]).toEqual([
+          step.file,
+          step.sha256,
+          bytes.byteLength,
+        ]);
+      }
+    });
+  }
+
+  test("each walkthrough's place on the tree is placementUnit of its tools, pinned in OAK_WALKTHROUGH_UNITS", () => {
+    const placed = walkthroughs.filter((w) => w.id !== "wt.sample");
+    expect(Object.keys(OAK_WALKTHROUGH_UNITS).sort()).toEqual(placed.map((w) => w.id).sort());
+    for (const w of placed) {
+      const unit = placementUnit([...new Set(w.steps.flatMap((s) => s.toolsUsed))]);
+      expect([w.id, w.unit, OAK_WALKTHROUGH_UNITS[w.id]]).toEqual([w.id, unit, unit]);
+    }
+    expect(OAK_WALKTHROUGH_UNITS["wt.switch-angel-trance-again"]).toBe("A2");
   });
 });

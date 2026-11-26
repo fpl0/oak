@@ -66,5 +66,8 @@ export const OAK_CAPSTONE_UNITS: Readonly<Record<string, string>> = {
   AC2: "A2",
 };
 
-// Walkthrough attachments are authored after the pilot is ready; never an unlock table.
-export const OAK_WALKTHROUGH_UNITS: Readonly<Record<string, string>> = {};
+// Walkthrough attachments: the unit each walkthrough's node sits in, `placementUnit` of the union of its steps'
+// `toolsUsed` (content/walkthroughs/derive.ts), pinned by content/validate/walkthroughs.test.ts. Never an unlock table.
+export const OAK_WALKTHROUGH_UNITS: Readonly<Record<string, string>> = {
+  "wt.switch-angel-trance-again": "A2",
+};

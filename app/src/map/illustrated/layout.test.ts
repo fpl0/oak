@@ -97,6 +97,8 @@ describe("authored oak geometry", () => {
 });
 
 describe("navigation in the tree", () => {
+  // Leaves only: the map hands navigation just the walkthroughs it shows (IllustratedOakMap), none here.
+  const leaves = { ...layout, walkthroughs: [] };
   test("every leaf can reach every other leaf with arrows", () => {
     for (const start of layout.nodes) {
       const seen = new Set([start.id]);
@@ -105,7 +107,7 @@ describe("navigation in the tree", () => {
         const id = queue.shift();
         if (!id) break;
         for (const direction of directions) {
-          const next = treeNeighbour(layout, id, direction);
+          const next = treeNeighbour(leaves, id, direction);
           if (next && !seen.has(next)) {
             seen.add(next);
             queue.push(next);
@@ -118,7 +120,7 @@ describe("navigation in the tree", () => {
   test("arrows select the nearest leaf in their cone; isolated aligned pairs are reversible", () => {
     let reversible = 0;
     for (const n of layout.nodes) {
-      const leftId = treeNeighbour(layout, n.id, "left");
+      const leftId = treeNeighbour(leaves, n.id, "left");
       if (!leftId) continue;
       const left = layout.byId.get(leftId);
       if (!left) throw new Error("Missing neighbour");
@@ -130,7 +132,7 @@ describe("navigation in the tree", () => {
           (p.cx - left.cx) ** 2 + (p.cy - left.cy) ** 2 < distance,
       );
       if (!closerOnReturn) {
-        expect(treeNeighbour(layout, left.id, "right")).toBe(n.id);
+        expect(treeNeighbour(leaves, left.id, "right")).toBe(n.id);
         reversible++;
       }
     }

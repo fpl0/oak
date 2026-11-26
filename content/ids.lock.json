@@ -19846,6 +19846,10 @@
     {
       "id": "wt.sample",
       "kind": "walkthrough"
+    },
+    {
+      "id": "wt.switch-angel-trance-again",
+      "kind": "walkthrough"
     }
   ]
 }
