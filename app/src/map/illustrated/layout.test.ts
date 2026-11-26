@@ -10,7 +10,6 @@ import { layoutIllustratedOak } from "./layout.ts";
 import { treeNeighbour } from "./navigation.ts";
 
 const layout = layoutIllustratedOak(fixtureGraph);
-const treeLayout = layout;
 const directions = ["up", "down", "left", "right"] as const;
 
 describe("authored oak geometry", () => {
