@@ -48,6 +48,7 @@ import { Route as ToolboxIndexRouteImport } from "./routes/toolbox/index";
 import { Route as ToolboxToolIdRouteImport } from "./routes/toolbox/$toolId";
 import { Route as TranscribeIndexRouteImport } from "./routes/transcribe/index";
 import { Route as TranscribeProjectIdRouteImport } from "./routes/transcribe/$projectId";
+import { Route as WalkthroughIdRouteImport } from "./routes/walkthrough/$id";
 import { Route as SettingsVoiceSetupRouteImport } from "./routes/settings_.voice.setup";
 
 const IndexRoute = IndexRouteImport.update({
@@ -245,6 +246,11 @@ const TranscribeProjectIdRoute = TranscribeProjectIdRouteImport.update({
   path: "/transcribe/$projectId",
   getParentRoute: () => rootRouteImport,
 } as any);
+const WalkthroughIdRoute = WalkthroughIdRouteImport.update({
+  id: "/walkthrough/$id",
+  path: "/walkthrough/$id",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const SettingsVoiceSetupRoute = SettingsVoiceSetupRouteImport.update({
   id: "/settings_/voice/setup",
   path: "/settings/voice/setup",
@@ -283,6 +289,7 @@ export interface FileRoutesByFullPath {
   "/studio/$sketchId": typeof StudioSketchIdRoute;
   "/toolbox/$toolId": typeof ToolboxToolIdRoute;
   "/transcribe/$projectId": typeof TranscribeProjectIdRoute;
+  "/walkthrough/$id": typeof WalkthroughIdRoute;
   "/album/": typeof AlbumIndexRoute;
   "/onboarding/": typeof OnboardingIndexRoute;
   "/practice/": typeof PracticeIndexRoute;
@@ -324,6 +331,7 @@ export interface FileRoutesByTo {
   "/studio/$sketchId": typeof StudioSketchIdRoute;
   "/toolbox/$toolId": typeof ToolboxToolIdRoute;
   "/transcribe/$projectId": typeof TranscribeProjectIdRoute;
+  "/walkthrough/$id": typeof WalkthroughIdRoute;
   "/album": typeof AlbumIndexRoute;
   "/onboarding": typeof OnboardingIndexRoute;
   "/practice": typeof PracticeIndexRoute;
@@ -367,6 +375,7 @@ export interface FileRoutesById {
   "/studio/$sketchId": typeof StudioSketchIdRoute;
   "/toolbox/$toolId": typeof ToolboxToolIdRoute;
   "/transcribe/$projectId": typeof TranscribeProjectIdRoute;
+  "/walkthrough/$id": typeof WalkthroughIdRoute;
   "/album/": typeof AlbumIndexRoute;
   "/onboarding/": typeof OnboardingIndexRoute;
   "/practice/": typeof PracticeIndexRoute;
@@ -411,6 +420,7 @@ export interface FileRouteTypes {
     | "/studio/$sketchId"
     | "/toolbox/$toolId"
     | "/transcribe/$projectId"
+    | "/walkthrough/$id"
     | "/album/"
     | "/onboarding/"
     | "/practice/"
@@ -452,6 +462,7 @@ export interface FileRouteTypes {
     | "/studio/$sketchId"
     | "/toolbox/$toolId"
     | "/transcribe/$projectId"
+    | "/walkthrough/$id"
     | "/album"
     | "/onboarding"
     | "/practice"
@@ -494,6 +505,7 @@ export interface FileRouteTypes {
     | "/studio/$sketchId"
     | "/toolbox/$toolId"
     | "/transcribe/$projectId"
+    | "/walkthrough/$id"
     | "/album/"
     | "/onboarding/"
     | "/practice/"
@@ -527,6 +539,7 @@ export interface RootRouteChildren {
   StudioSketchIdRoute: typeof StudioSketchIdRoute;
   ToolboxToolIdRoute: typeof ToolboxToolIdRoute;
   TranscribeProjectIdRoute: typeof TranscribeProjectIdRoute;
+  WalkthroughIdRoute: typeof WalkthroughIdRoute;
   AlbumIndexRoute: typeof AlbumIndexRoute;
   OnboardingIndexRoute: typeof OnboardingIndexRoute;
   PracticeIndexRoute: typeof PracticeIndexRoute;
@@ -812,6 +825,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof TranscribeProjectIdRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/walkthrough/$id": {
+      id: "/walkthrough/$id";
+      path: "/walkthrough/$id";
+      fullPath: "/walkthrough/$id";
+      preLoaderRoute: typeof WalkthroughIdRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/settings_/voice/setup": {
       id: "/settings_/voice/setup";
       path: "/settings/voice/setup";
@@ -876,6 +896,7 @@ const rootRouteChildren: RootRouteChildren = {
   StudioSketchIdRoute: StudioSketchIdRoute,
   ToolboxToolIdRoute: ToolboxToolIdRoute,
   TranscribeProjectIdRoute: TranscribeProjectIdRoute,
+  WalkthroughIdRoute: WalkthroughIdRoute,
   AlbumIndexRoute: AlbumIndexRoute,
   OnboardingIndexRoute: OnboardingIndexRoute,
   PracticeIndexRoute: PracticeIndexRoute,

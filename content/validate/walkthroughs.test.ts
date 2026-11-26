@@ -344,7 +344,7 @@ describe("the walkthroughs' committed facts", () => {
   }
 
   test("each walkthrough's place on the tree is placementUnit of its tools, pinned in OAK_WALKTHROUGH_UNITS", () => {
-    const placed = walkthroughs.filter((w) => w.id !== "wt.sample");
+    const placed = walkthroughs;
     expect(Object.keys(OAK_WALKTHROUGH_UNITS).sort()).toEqual(placed.map((w) => w.id).sort());
     for (const w of placed) {
       const unit = placementUnit([...new Set(w.steps.flatMap((s) => s.toolsUsed))]);

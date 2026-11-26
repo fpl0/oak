@@ -68,6 +68,9 @@ export const OAK_CAPSTONE_UNITS: Readonly<Record<string, string>> = {
 
 // Walkthrough attachments: the unit each walkthrough's node sits in, `placementUnit` of the union of its steps'
 // `toolsUsed` (content/walkthroughs/derive.ts), pinned by content/validate/walkthroughs.test.ts. Never an unlock table.
+// A walkthrough is drawn only when its local files exist, so wt.sample (whose files only tests write) never shows in an
+// ordinary install.
 export const OAK_WALKTHROUGH_UNITS: Readonly<Record<string, string>> = {
+  "wt.sample": "U02",
   "wt.switch-angel-trance-again": "A2",
 };
