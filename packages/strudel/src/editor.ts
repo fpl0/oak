@@ -5,7 +5,6 @@ import { setDiagnostics } from "@codemirror/lint";
 import { Compartment, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { LintContext, LintDiagnostic, UnlockableId } from "@oak/content-kit";
-import { bpmToCps } from "@oak/theory";
 import { StrudelMirror } from "@strudel/codemirror";
 import * as draw from "@strudel/draw";
 import { transpiler } from "@strudel/transpiler";
@@ -47,6 +46,7 @@ import { withTimeout } from "./mutex.ts";
 import { scopeRequests } from "./pack.ts";
 import { playOnce } from "./play-once.ts";
 import { WARM_AHEAD_BARS, type WarmAhead } from "./preload.ts";
+import { runCps } from "./run-tempo.ts";
 import { captureMessageListeners, type Runtime, removeCaptured } from "./runtime.ts";
 import { songLengthBars, songLintContext } from "./song-compose.ts";
 import { type CyclistLike, queryLiveHaps } from "./transport.ts";
@@ -61,6 +61,7 @@ import type {
   MuteMap,
   ScopePanel,
 } from "./types.ts";
+import { noteWalkthroughTempo, walkthroughCps } from "./walkthrough-scope.ts";
 
 /** The most a play waits for its first two cycles of sounds before it starts anyway. */
 const PRELOAD_BUDGET_MS = 4000;
@@ -172,11 +173,17 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
           );
         },
         beforeEval: async () => {
-          // A unit song keeps its own tempo and meter until the learner's `setcpm` runs (spec §5.2).
+          // A unit song keeps its own tempo and meter until the learner's `setcpm` runs (spec §5.2). Inside a
+          // walkthrough the scope's tempo comes first: her helper's `setCpm`, or the last a step set (run-tempo.ts).
           const song = pendingBand?.kind === "song" ? pendingBand.song : null;
           const { defaultBpm, meter } = opts.lessonCtx;
-          const bpm = song ? song.bpm : defaultBpm;
-          if (bpm > 0) mirror.repl.setCps(bpmToCps(bpm, song ? song.def.meter : meter));
+          const cps = runCps({
+            scopeCps: walkthroughCps(),
+            song: song ? { bpm: song.bpm, meter: song.def.meter } : null,
+            defaultBpm,
+            meter,
+          });
+          if (cps !== null) mirror.repl.setCps(cps);
           installTrackWrapper(session, () => mutes);
           if (pendingBand) {
             try {
@@ -440,6 +447,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         );
       }
       const repl = mirror.repl;
+      if (!session.error) noteWalkthroughTempo(repl.scheduler.cps); // inside a walkthrough: a step's setcpm stays
       if (session.error) {
         const d = errorToDiagnostic(session.error, code);
         pushExternal([d]);

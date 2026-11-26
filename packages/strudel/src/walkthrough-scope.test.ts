@@ -12,6 +12,7 @@ import { assertLocal, mapSamplePaths } from "./pack.ts";
 import {
   enterWalkthroughScope,
   helperStubName,
+  noteWalkthroughTempo,
   scopeFingerprint,
   setWalkthroughTempo,
   storedSamplePath,
@@ -226,6 +227,33 @@ $: s("white").clip(0).gain(0)
     } finally {
       setWalkthroughTempo(null);
       delete proto.p;
+    }
+  });
+
+  test("the scope's tempo is the last one set: her helper's, then a run's; nothing outside a scope", async () => {
+    noteWalkthroughTempo(0.75); // no scope: ignored
+    expect(walkthroughCps()).toBeNull();
+    const leave = await enterWalkthroughScope({ ...SPEC, sampleMaps: [], helperSource: "setCpm(140 / 4)" });
+    expect(walkthroughCps()).toBeCloseTo(140 / 4 / 60, 12);
+    noteWalkthroughTempo(0.5); // a step's own setcpm(120/4)
+    expect(walkthroughCps()).toBe(0.5);
+    noteWalkthroughTempo(Number.NaN);
+    expect(walkthroughCps()).toBe(0.5);
+    leave();
+    expect(walkthroughCps()).toBeNull();
+  });
+
+  test("a helper that fails after setCpm puts the tempo back (review M3)", async () => {
+    let cps = 0.5;
+    setWalkthroughTempo({ get: () => cps, set: (v) => (cps = v) });
+    try {
+      await expect(
+        enterWalkthroughScope({ ...SPEC, sampleMaps: [], helperSource: "setCpm(140 / 4); nope();" }),
+      ).rejects.toThrow(/nope/);
+      expect(cps).toBe(0.5);
+      expect(walkthroughCps()).toBeNull();
+    } finally {
+      setWalkthroughTempo(null);
     }
   });
 

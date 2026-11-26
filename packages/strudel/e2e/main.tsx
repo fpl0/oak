@@ -15,6 +15,7 @@ import {
   type EditorHandle,
   type EditorOptions,
   editorId,
+  enterWalkthroughScope,
   type StrudelLog,
 } from "../src/index.ts";
 import { SOUNDS_ROOT } from "./pack-root.ts";
@@ -206,6 +207,8 @@ Object.assign(window, {
     quality: createQualityHarness("/render.html"),
     editorId,
     webaudio,
+    /** walkthrough-tempo.pw.ts: a walkthrough's scope on this page, as the walkthrough page enters it. */
+    enterWalkthroughScope,
   },
 });
 

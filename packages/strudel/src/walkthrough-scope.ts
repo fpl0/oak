@@ -114,9 +114,17 @@ let tempoControl: WalkthroughTempo | null = null;
 export function setWalkthroughTempo(control: WalkthroughTempo | null): void {
   tempoControl = control;
 }
-/** The tempo the active scope's helper set (cycles per second), or null: none set, or no scope. */
+/**
+ * The active scope's tempo (cycles per second): the last one her helper's `setCpm` or a step's own `setcpm` set, as
+ * strudel.cc's scheduler keeps it from one evaluation to the next. Null with no scope, or before anything set one.
+ * The editor plays each run at it (`runCps`), and records a run's tempo back (`noteWalkthroughTempo`).
+ */
 let scopeCps: number | null = null;
 export const walkthroughCps = (): number | null => scopeCps;
+/** After a run inside a scope: the tempo it ended at (a step's own `setcpm` included) is the scope's. No scope: nothing. */
+export function noteWalkthroughTempo(cps: number): void {
+  if (active !== null && Number.isFinite(cps) && cps > 0) scopeCps = cps;
+}
 
 /** repl.mjs `unpure`: `setCpm(pure(140))` and `setCpm(140)` alike. */
 const unpure = (value: unknown): unknown =>
