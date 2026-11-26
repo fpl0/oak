@@ -941,7 +941,12 @@ function resolveUses(scan: Scan, index: ToolIndex): { resolved: Resolved[]; unkn
   return { resolved, unknown };
 }
 
-function runLint(code: string, ctx: LintContext, toolbox: readonly ToolEntry[], strict: boolean): LintResult {
+/** Names supplied by a walkthrough's helper, scoped to this lint call. */
+export interface LintCtx extends LintContext {
+  extraNames?: readonly string[];
+}
+
+function runLint(code: string, ctx: LintCtx, toolbox: readonly ToolEntry[], strict: boolean): LintResult {
   const parsed = parseProgram(code);
   const empty: LintResult = { ok: true, diagnostics: [], used: [], locked: [], lockedTools: [] };
   if (!parsed.ok) {
@@ -956,12 +961,27 @@ function runLint(code: string, ctx: LintContext, toolbox: readonly ToolEntry[], 
     return { ...empty, ok: false, diagnostics: [d] };
   }
   const ast = parsed.ast;
+  const extraNames = new Set(ctx.extraNames);
   const diagnostics: LintDiagnostic[] = safetyDiags(code, baseFindings(ast));
-  if (strict) diagnostics.push(...safetyDiags(code, strictFindings(ast, strictAllowedNames())));
+  if (strict)
+    diagnostics.push(
+      ...safetyDiags(
+        code,
+        strictFindings(
+          ast,
+          new Set([...strictAllowedNames(), ...[...extraNames].filter((name) => !STRICT_GADGETS.has(name))]),
+        ),
+      ),
+    );
 
   const scan = scanProgram(code, ast, ctx);
   for (const f of scan.findings) {
     if (f.authoredOnly && !isAuthored(ctx.profile)) continue;
+    if (
+      f.id === "code.uncatalogued" &&
+      (extraNames.has(String(f.params.name)) || extraNames.has(code.slice(f.start, f.end)))
+    )
+      continue;
     diagnostics.push(diag(code, f.id, dialectSeverity(f.id, ctx.profile, f.graded), f, f.params));
   }
 
@@ -971,6 +991,7 @@ function runLint(code: string, ctx: LintContext, toolbox: readonly ToolEntry[], 
   if (index.size > 0) {
     const { resolved, unknown } = resolveUses(scan, index);
     for (const u of unknown) {
+      if (extraNames.has(u.name) && u.why !== "bank") continue;
       if (u.why === "bank") {
         diagnostics.push(
           diag(code, "code.locked-sound", dialectSeverity("code.unknown-chord", ctx.profile), u, {
@@ -1022,7 +1043,7 @@ function runLint(code: string, ctx: LintContext, toolbox: readonly ToolEntry[], 
 }
 
 /** The toolbox-aware lint (contracts §3.3). */
-export function lintOak(code: string, ctx: LintContext, toolbox: readonly ToolEntry[]): LintResult {
+export function lintOak(code: string, ctx: LintCtx, toolbox: readonly ToolEntry[]): LintResult {
   return runLint(code, ctx, toolbox, STRICT_PROFILES.includes(ctx.profile));
 }
 
