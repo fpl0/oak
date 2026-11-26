@@ -26,9 +26,11 @@ const lookup = (ref: string) => examples.get(ref) ?? null;
 
 const ALL_UNLOCKED: ReadonlySet<UnlockableId> = new Set(toolbox.map((t) => t.id as UnlockableId));
 
-/** The events of `bars` bars from `fromBar`, as one comparable string. */
-function heard(events: readonly { whole?: unknown; part?: unknown; value?: unknown }[]): string {
-  return JSON.stringify(events.map((e) => [e.whole ?? e.part, e.value]));
+/** What is heard: each event's track, start, end and values (code locations left out: they move with any edit). */
+function heard(
+  events: readonly { track?: unknown; begin?: unknown; end?: unknown; value?: unknown }[],
+): string {
+  return JSON.stringify(events.map((e) => [e.track, e.begin, e.end, e.value]));
 }
 
 describe("proposals registry", () => {
