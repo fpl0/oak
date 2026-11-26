@@ -22,6 +22,11 @@ interface ReadOptions {
   key: KeySpec | null;
   /** The bars to read: the `arrange()` total, else the sketch's loop length. */
   bars: number;
+  /**
+   * Inside a walkthrough: its prelude (`walkthroughPrelude` in @oak/strudel), so the worker reads code that uses the
+   * creator's helpers. Absent: Oak's own realm.
+   */
+  prelude?: string;
 }
 
 const clampBars = (bars: number): number => Math.max(1, Math.min(MAX_CAPSTONE_BARS, Math.floor(bars) || 1));
@@ -59,7 +64,13 @@ export async function readPiece(
     const host = await graderHost();
     const ev = await host.analyze(
       code,
-      { mode: "capstone", bars: clampBars(o.bars), lint: null, meter: o.meter },
+      {
+        mode: "capstone",
+        bars: clampBars(o.bars),
+        lint: null,
+        meter: o.meter,
+        ...(o.prelude !== undefined && { prelude: o.prelude }),
+      },
       signal,
     );
     if (!ev.ok) return null;
