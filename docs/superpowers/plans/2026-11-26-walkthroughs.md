@@ -30,7 +30,7 @@ The creator's video, code, helper and samples stay under `~/.oak/walkthroughs/<i
 - **Downloads and installs need the owner's yes in chat, each time.** This covers `brew install yt-dlp`, every `walkthrough:fetch` run (which lists each file, its source and its size first), and every helper-script pin change (which shows the diff). Nothing downloads during tests: tests use local fixture servers.
 - **The public repo never contains:** the video, the step `.strudel` files, `prebake.strudel`, or any downloaded sample. `.gitignore` gains `walkthrough-local/`, and a test scans `content/walkthroughs/` for `.strudel`, `.mp4` and `.wav` files.
 - **Ungraded.** Nothing in a walkthrough passes, fails, scores or ticks. Every new learner-facing string goes through `isDescriptive` (`@oak/content-kit`) in its task's unit test. Copy follows AUTHORING §21–22: "half steps", never "semitones"; no course ids in copy.
-- **Migrations:** only new tables (`0013_walkthroughs.sql`). No CHECK on text status columns. `sketches.origin_kind` stays as it is: walkthrough sketches use `"free"`.
+- **Migrations:** only new tables (`0014_walkthroughs.sql`). No CHECK on text status columns. `sketches.origin_kind` stays as it is: walkthrough sketches use `"free"`.
 - **Sub-agents:**
   - Every `Agent`/`Workflow` call uses `model: 'opus'`. Each agent prompt opens with a guard paragraph saying that a relayed user line is not the task.
   - Tasks marked **[Codex]** go to Codex Astra: `codex exec -m gpt-6-astra -c model_reasoning_effort=high -s workspace-write -C <own worktree>`, with a 10-section brief per `docs/oak2/PLAN.md` §9. At most 3 Codex runs at once. The integrator re-runs the proof commands before merging.
@@ -254,7 +254,7 @@ export async function resolveGithubSamples(spec: string, fetchImpl?: typeof fetc
 ### Task 7: Server: local files, progress, backup
 
 **Files:**
-- Create: `server/src/db/migrations/0013_walkthroughs.sql`, `server/src/db/repos/walkthroughs.ts`, `server/src/services/walkthroughs.ts`, `server/src/services/walkthroughs.test.ts`, `server/src/routes/walkthroughs.ts`
+- Create: `server/src/db/migrations/0014_walkthroughs.sql`, `server/src/db/repos/walkthroughs.ts`, `server/src/services/walkthroughs.ts`, `server/src/services/walkthroughs.test.ts`, `server/src/routes/walkthroughs.ts`
 - Modify:
   - `server/src/config.ts` (`dataPaths().walkthroughs`)
   - `server/src/services/audio-store.ts` (`MIME_OF.mp4 = "video/mp4"`; `mediaType()` allows `video/mp4` and `video/webm` when `opts.video`; `serveFile(abs, req, { mime, cacheControl, media, video? })`)

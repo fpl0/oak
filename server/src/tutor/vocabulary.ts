@@ -196,13 +196,6 @@ export function modeOf(text: string | null | undefined): string | null {
   return STRUDEL_SCALES[name] ?? (name in MODE_DEGREES ? name : null);
 }
 
-/** Modes whose third is ♭3: the minor family, sung and numbered do-based. */
-const MINOR_FAMILY = new Set(["minor", "harmonic minor", "melodic minor", "dorian", "phrygian", "locrian"]);
-
-export function isMinorMode(mode: string | null): boolean {
-  return mode !== null && MINOR_FAMILY.has(mode);
-}
-
 /** The modes whose triads are the minor key's (`MINOR_NUMERALS`); Dorian and Phrygian have their own colour chord. */
 const MINOR_KEY_NUMERALS: ReadonlySet<string> = new Set(["minor", "harmonic minor", "melodic minor"]);
 

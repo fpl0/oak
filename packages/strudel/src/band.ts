@@ -268,8 +268,3 @@ export function prepareBandFor(band: BandSetup, ctx: BandContext): PreparedBand 
   if (band.song) return { kind: "song", song: band.song, liveCode: ctx.learnerCode };
   return { kind: "code", code: bandCodeFor(band, ctx), roles: [...band.tracks] };
 }
-
-/** The Band tracks an evaluation keeps: only the roles the step asked for. */
-export function bandTrackName(label: string): string {
-  return `band.${label}`;
-}

@@ -1,10 +1,10 @@
 // Helpers every matcher shares: F1, swing straightening of both sides, names for lengths and shifts,
 // pitch names for messages, and dimension folding.
-import type { Dimension, DimScore, KeySpec, MeterId, NEvent, Rat } from "@oak/content-kit";
+import type { KeySpec, MeterId, NEvent, Rat } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
 import { chromaticLabel, degreeOf, METERS, spellMidi } from "@oak/theory";
 import { straighten, straightenExact, swingRatio, swingSlot } from "../analyze/swing.ts";
-import type { MatchResult, NormalizeContext } from "../types.ts";
+import type { NormalizeContext } from "../types.ts";
 
 export const f1 = (matched: number, t: number, a: number): number =>
   t + a === 0 ? 1 : (2 * matched) / (t + a);
@@ -116,20 +116,6 @@ export function pitchLabel(
   // As the learner reads a degree: ♭7 and ♯4, never the ASCII of the code ("b7", "#4").
   return { name: degreeShown(d.degree), syl: d.syllable };
 }
-
-/** Folds dimension scores into one weighted mean (weights ≤ 0 are reported but not counted). */
-export function weightedScore(dims: Partial<Record<Dimension, DimScore>>): number {
-  let s = 0;
-  let w = 0;
-  for (const d of Object.values(dims)) {
-    if (!d || d.weight <= 0) continue;
-    s += d.score * d.weight;
-    w += d.weight;
-  }
-  return w === 0 ? 0 : s / w;
-}
-
-export const emptyResult = (score = 0): MatchResult => ({ score, dims: {}, diagnostics: [] });
 
 export const clampScore = (x: number): number => (Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0);
 

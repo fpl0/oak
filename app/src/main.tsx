@@ -3,11 +3,14 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { installErrorRing } from "./feedback/errors.ts";
 import { installAudioWake } from "./lib/oak.ts";
 import { createQueryClient } from "./lib/query-client.ts";
 import { useShell } from "./lib/shell-store.ts";
 import { createAppRouter } from "./router.tsx";
 import { installPrefsSync } from "./ui/theme/prefs.ts";
+
+installErrorRing();
 
 // boot.js stopped an unsupported browser before this module loaded (contracts §11.12).
 const root = document.getElementById("root");

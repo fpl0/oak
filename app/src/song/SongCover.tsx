@@ -14,7 +14,7 @@ import { songPartTones } from "./part-tones.ts";
 import "../album/cover.css";
 
 /**
- * Each take's ring colour: the row colour in the grid (`partToneOf`, the one helper every song surface uses) of the
+ * Each take's ring colour: the row colour in the grid (`songPartTones`, the one helper every song surface uses) of the
  * part it brought into the song, the first part in its cells that no earlier take held. A take that brought no new
  * part takes the row colour of the first part it holds; one with no cells at all, the first colour.
  */

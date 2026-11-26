@@ -28,11 +28,6 @@ export interface GymSource {
 /** Days inside which a source is not served again. */
 export const NO_REPEAT_DAYS = 14;
 
-/** What the learner has done that opens a gym item (a track lesson completed). */
-export interface GymGate {
-  lesson: string;
-}
-
 /** The generated jazz charts (stage G): a form in a key; each opens with the lesson that teaches the form. */
 export const JAZZ_FORMS = {
   "ii-V-I": { title: "ii–V–I", gate: "J1.L03", bars: 4 },

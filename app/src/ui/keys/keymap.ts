@@ -167,11 +167,6 @@ export function expandChord(form: string, isMac: boolean, macCtrl: boolean): str
   return variants.map((v) => [...order.filter((o) => v.has(o)), keyName].join("+"));
 }
 
-export interface ParsedKeys {
-  /** One entry per "|" alternative; each is a sequence of chords (length 1 or 2). */
-  sequences: string[][][];
-}
-
 export function parseKeys(keys: string, isMac: boolean, macCtrl: boolean): string[][][] {
   return keys.split("|").map((alt) =>
     alt

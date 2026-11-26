@@ -213,13 +213,3 @@ export function revealedAnalysis(source: AnalysisSource): AnalysisAnswer {
   const slots = chartSlots(source);
   return { numerals: expectedNumerals(slots), brackets: twoFiveStarts(slots) };
 }
-
-/** The bracket a slot opens, for drawing: the ii's index and its V's (in the same bar or the next). */
-export function bracketSpan(
-  slots: readonly ChartSlot[],
-  start: number,
-): { from: ChartSlot; to: ChartSlot } | null {
-  const from = slots[start];
-  const to = slots[start + 1];
-  return from && to ? { from, to } : null;
-}

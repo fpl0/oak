@@ -1,5 +1,5 @@
 // The tools that used to be dev pages, against the real server: Progress › Your sessions (/progress/sessions)
-// over step rows posted through the API and the seeded session telemetry, Settings › Grading reports
+// over step rows posted through the API and the seeded session telemetry, Settings › Notes and reports
 // (/settings/reports) over reports posted through the API (replay, copy as test case, triage), Settings ›
 // Listening pass (/settings/listening: every curated sound and example, verdicts saved on the server), and the
 // dev-only /dev/kit with the Wave 4 and Wave 5 pieces. Screenshots in both themes.
@@ -138,11 +138,11 @@ test("grading reports: replay, copy as test case, triage", async ({ page, contex
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await useUiPrefs(page, { theme: "paper" });
   await page.goto("/settings/reports");
-  await expect(page.getByRole("heading", { level: 2, name: "Grading reports" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 2, name: "Notes and reports" })).toBeVisible({
     timeout: 30_000,
   });
   await expect(
-    page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Grading reports" }),
+    page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Notes and reports" }),
   ).toHaveAttribute("aria-current", "page");
   const cards = page.locator("[data-report]");
   await expect(cards).toHaveCount(2);
@@ -177,6 +177,8 @@ test("listening pass: every curated sound and example, verdicts on the server", 
   await expect(page.getByRole("heading", { level: 2, name: "Listening pass" })).toBeVisible({
     timeout: 30_000,
   });
+  // The page opens on the proposed changes; sounds and examples are the other view.
+  await page.getByRole("combobox", { name: "Show" }).selectOption("items");
   const list = page.getByTestId("listen-list");
   for (const s of ["rhodes", "upright", "ebass", "tenor", "piano", "bd", "hh", "gm_piano", "sawtooth"])
     await expect(list.locator(`[data-ref="sound:${s}"]`)).toHaveCount(1);
@@ -206,6 +208,29 @@ test("listening pass: every curated sound and example, verdicts on the server", 
   await expect(list.locator('[data-ref^="U01.L01"]').first()).toBeVisible();
 });
 
+test("listening pass: proposed changes play as A/B and take a verdict", async ({ page }) => {
+  await useUiPrefs(page, { theme: "paper" });
+  await page.goto("/settings/listening");
+  const pane = page.getByTestId("proposals-pane");
+  await expect(pane).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("proposals-counts")).toContainText("to decide");
+  // The first proposal still to decide is selected, with what to listen for and both sides.
+  const first = page.getByTestId("proposals-list").locator("li[data-ref]").first();
+  const ref = await first.getAttribute("data-ref");
+  await expect(pane.getByText("Listen for:")).toBeVisible();
+  await pane.getByTestId("proposal-now").click();
+  await expect(pane.getByText(/Playing Now, bars? \d/)).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("b");
+  await expect(pane.getByText(/Playing Proposed, bars? \d/)).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("s");
+  await pane.getByTestId("proposal-verdict-adopt").click();
+  const marks = await page.request.get("/api/proposals/marks", { headers: API });
+  const items = ((await marks.json()) as { items: { ref: string; verdict: string }[] }).items;
+  expect(items).toContainEqual(expect.objectContaining({ ref, verdict: "adopt" }));
+  // Decided proposals leave the open list; the next one is selected.
+  await expect(page.getByTestId("proposals-list").locator(`li[data-ref="${ref}"]`)).toHaveCount(0);
+});
+
 for (const m of SCREENSHOT_MATRIX) {
   test(`sessions, grading reports and listening pass screenshots in ${m.theme} at ${m.width}x${m.height}`, async ({
     page,
@@ -214,7 +239,7 @@ for (const m of SCREENSHOT_MATRIX) {
     await useUiPrefs(page, { theme: m.theme });
     for (const [path, name, heading, level] of [
       ["/progress/sessions", "your-sessions", "Your sessions", 1],
-      ["/settings/reports", "grading-reports", "Grading reports", 2],
+      ["/settings/reports", "grading-reports", "Notes and reports", 2],
       ["/settings/listening", "listening-pass", "Listening pass", 2],
     ] as const) {
       await page.goto(path);

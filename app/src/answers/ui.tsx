@@ -34,11 +34,6 @@ export function markOf(feedback: AnswerFeedback, part: number | string): PartMar
   return feedback.marks?.find((m) => m.part === part) ?? null;
 }
 
-export function markState(feedback: AnswerFeedback, part: number | string): Mark {
-  const m = markOf(feedback, part);
-  return m ? (m.ok ? "ok" : "bad") : null;
-}
-
 /** The correct value, only when the host revealed it. */
 export function revealedOf<V = AnswerValue>(feedback: AnswerFeedback): V | null {
   return feedback.state === "revealed" ? (feedback.correct as V) : null;

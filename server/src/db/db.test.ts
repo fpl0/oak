@@ -12,10 +12,10 @@ const repos = () => {
 };
 
 describe("schema", () => {
-  test("0001 to 0013 create every table of interfaces.md §7 plus Waves 2 to 7, unit songs and Oak 2.0, and set user_version", () => {
+  test("0001 to 0014 create every table of interfaces.md §7 plus Waves 2 to 7, unit songs, Oak 2.0, the owner's feedback and walkthroughs, and set user_version", () => {
     const db = openDb(":memory:");
-    expect(schemaVersion(db)).toBe(13);
-    expect(latestVersion()).toBe(13);
+    expect(schemaVersion(db)).toBe(14);
+    expect(latestVersion()).toBe(14);
     const expected = [
       "settings",
       "learner_profile",
@@ -56,6 +56,8 @@ describe("schema", () => {
       "tutor_cards",
       "tutor_notes",
       "qa_reports",
+      "felt_notes",
+      "proposal_marks",
       "step_telemetry",
       "session_telemetry",
       "onboarding_state",
@@ -197,7 +199,7 @@ describe("schema", () => {
     try {
       const path = join(dir, "oak.db");
       const db = openDb(path);
-      db.run("PRAGMA user_version = 14");
+      db.run(`PRAGMA user_version = ${latestVersion() + 1}`);
       db.close();
       expect(() => openDb(path)).toThrow(/newer than this build/);
     } finally {

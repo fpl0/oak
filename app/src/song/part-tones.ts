@@ -47,8 +47,3 @@ export function songPartTones(parts: readonly { id: string }[]): Map<string, str
   }
   return new Map(parts.map((p) => [p.id, out.get(p.id) as string]));
 }
-
-/** One part's colour in its song (the first colour for a part the song does not have). */
-export function partToneOf(parts: readonly { id: string }[], id: string): string {
-  return songPartTones(parts).get(id) ?? (SONG_PART_TONES[0] as string);
-}

@@ -296,20 +296,3 @@ export function Page({
     </div>
   );
 }
-
-/** A clearly marked placeholder for a screen whose interactive part arrives in Wave 2. */
-export function WavePlaceholder({ feature, children }: { feature: string; children?: ReactNode }) {
-  return (
-    <section
-      aria-label={`${feature} (coming in Wave 2)`}
-      data-placeholder="wave-2"
-      className="rounded-card border border-dashed border-text-3 bg-lane-in p-4"
-    >
-      <p className="text-sm font-medium text-text-2">
-        <span className="mr-2 rounded bg-accent-2/20 px-1.5 py-0.5 text-text">Wave 2</span>
-        {feature} is built in the next wave. The data below is live.
-      </p>
-      {children && <div className="mt-3">{children}</div>}
-    </section>
-  );
-}

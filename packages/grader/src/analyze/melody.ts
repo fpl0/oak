@@ -5,7 +5,7 @@ import { R } from "@oak/content-kit";
 import { degreeOf, METERS, scalePcs } from "@oak/theory";
 import type { ChordSlot } from "./chords.ts";
 import { slotAt, slotPcs } from "./chords.ts";
-import { mod12, num, pitched, skyline } from "./events.ts";
+import { mod12, pitched, skyline } from "./events.ts";
 import { metricLevels } from "./meter.ts";
 
 export interface Note {
@@ -97,17 +97,6 @@ export function pitchRange(events: readonly NEvent[]): { low: number; high: numb
   const high = Math.max(...notes.map((e) => e.midi));
   return { low, high, span: high - low };
 }
-/** Share of sounding time spent inside `[low, high]`. */
-export function tessitura(events: readonly NEvent[], within: readonly [number, number]): number {
-  let inside = 0;
-  let total = 0;
-  for (const e of pitched(events)) {
-    const d = num(e.clipDur ?? e.dur);
-    total += d;
-    if (e.midi >= within[0] && e.midi <= within[1]) inside += d;
-  }
-  return total === 0 ? 1 : inside / total;
-}
 
 /** A step is at most 2 semitones (a repeat counts). A leap of more than 4 is recovered by a step back. */
 export function stepLeap(notes: readonly Note[]): {
@@ -132,12 +121,6 @@ export function stepLeap(notes: readonly Note[]): {
   }
   const intervals = Math.max(0, notes.length - 1);
   return { stepRatio: intervals === 0 ? 1 : steps / intervals, maxLeap, unrecovered, intervals };
-}
-
-/** The degree the line ends on. */
-export function endsOn(notes: readonly Note[], key: KeySpec): Degree | null {
-  const last = notes[notes.length - 1];
-  return last ? degreeOf(last.midi, key).degree : null;
 }
 
 export interface MotifReuse {
@@ -353,18 +336,6 @@ export function classifyNct(
       type = "escape";
     out.push({ id: note.id, type });
   });
-  return out;
-}
-
-/** Phrases of `phraseBars` bars (default 4) over the span of the events; bars are 1-based and inclusive. */
-export function phrases(
-  events: readonly NEvent[],
-  phraseBars = 4,
-  totalBars?: number,
-): { bars: [number, number] }[] {
-  const bars = totalBars ?? events.reduce((m, e) => Math.max(m, R.floor(e.onset) + 1), 0);
-  const out: { bars: [number, number] }[] = [];
-  for (let b = 0; b < bars; b += phraseBars) out.push({ bars: [b + 1, Math.min(bars, b + phraseBars)] });
   return out;
 }
 

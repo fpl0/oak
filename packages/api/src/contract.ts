@@ -522,6 +522,24 @@ export const contract = {
     body: D.ListenMarkCreateSchema,
     res: D.ListenMarkSchema,
   },
+  // The owner's feedback on Oak (migration 0013): "Felt off" notes and verdicts on proposed sound changes.
+  "notes.create": { method: "POST", path: "/notes", body: D.FeltNoteCreateSchema, res: D.FeltNoteSchema },
+  "notes.list": { method: "GET", path: "/notes", res: list(D.FeltNoteSchema) },
+  "notes.update": {
+    method: "PATCH",
+    path: "/notes/:id",
+    params: p("id"),
+    body: z.strictObject({ status: z.enum(D.FELT_NOTE_STATUSES) }),
+    res: D.FeltNoteSchema,
+  },
+  "proposals.marks": { method: "GET", path: "/proposals/marks", res: list(D.ProposalMarkSchema) },
+  "proposals.mark": {
+    method: "PUT",
+    path: "/proposals/marks/:ref",
+    params: p("ref"),
+    body: D.ProposalMarkCreateSchema,
+    res: D.ProposalMarkSchema,
+  },
 
   // --- backup ---
   "backup.info": { method: "GET", path: "/backup", res: D.BackupInfoSchema },

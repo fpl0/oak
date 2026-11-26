@@ -19,14 +19,6 @@ export const LEAF_STROKE: Record<LeafStatus, string> = {
   practising: "stroke-[#2a7f80] dark:stroke-[#5fc0be]",
   mastered: "stroke-[#1d7444] dark:stroke-[#72d494]",
 };
-/** Background fill for dots (thumbnail) and swatches. */
-export const LEAF_DOT: Record<LeafStatus, string> = {
-  locked: "fill-text-3/35",
-  available: "fill-surface stroke-accent",
-  introduced: LEAF_FILL.introduced,
-  practising: LEAF_FILL.practising,
-  mastered: LEAF_FILL.mastered,
-};
 
 const LEAF_PATH = "M1 13 C1 6 6 1 13 1 C13 8 8 13 1 13 Z";
 const RIB_PATH = "M2.5 11.5 L9.5 4.5";

@@ -70,10 +70,10 @@ function db140(): Db {
 }
 
 describe("migration 0012 (Oak 2.0)", () => {
-  test("a fresh database is at schema 13 with every Oak 2.0 table and column", () => {
+  test("a fresh database is at schema 12 with every new table and column", () => {
     const db = openDb(":memory:");
-    expect(latestVersion()).toBe(13);
-    expect(schemaVersion(db)).toBe(13);
+    expect(latestVersion()).toBeGreaterThanOrEqual(12);
+    expect(schemaVersion(db)).toBe(latestVersion());
     const tables = tableNames(db);
     for (const [t, expected] of Object.entries(NEW_TABLES)) {
       expect([t, tables.includes(t)]).toEqual([t, true]);
@@ -160,10 +160,11 @@ describe("migration 0012 (Oak 2.0)", () => {
     const before = Object.fromEntries(
       ["sketches", "sketch_versions", "album_tracks", "album_track_versions"].map((t) => [t, count(db, t)]),
     );
-    expect(migrate(db)).toEqual([12, 13]);
+    // 12, then every later migration (13: the owner's feedback tables).
+    expect(migrate(db)).toEqual(Array.from({ length: latestVersion() - 11 }, (_, i) => 12 + i));
     // The migrator is idempotent: a second start applies nothing.
     expect(migrate(db)).toEqual([]);
-    expect(schemaVersion(db)).toBe(13);
+    expect(schemaVersion(db)).toBe(latestVersion());
     for (const [t, n] of Object.entries(before)) expect([t, count(db, t)]).toEqual([t, n]);
     expect(before.sketches).toBe(1);
     expect(all(db, "SELECT take_state, parent_version, generation, dimension FROM sketch_versions")).toEqual([
@@ -299,7 +300,7 @@ describe("backup with the Oak 2.0 tables", () => {
     expect(imported.status).toBe(200);
     expect(((await imported.json()) as { migratedFrom: number | null }).migratedFrom).toBe(11);
     const db = b.server.deps.db;
-    expect(schemaVersion(db)).toBe(13);
+    expect(schemaVersion(db)).toBe(latestVersion());
     for (const t of ["sketches", "sketch_versions"])
       expect([t, count(db, t)]).toEqual([t, (manifest.tables[t] ?? []).length]);
     expect(count(db, "sketches")).toBeGreaterThan(0);

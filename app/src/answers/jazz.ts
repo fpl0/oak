@@ -7,13 +7,7 @@
 // over a strip of numerals. Pure: tested with `bun test` (jazz.test.ts), every musical claim against @oak/theory.
 import type { ChordQuality, KeySpec } from "@oak/api";
 import type { MeterSpec } from "@oak/content-kit";
-import {
-  AVAILABLE_TENSIONS,
-  VOICING_SHAPES,
-  type VoicedChord,
-  type VoicingShape,
-  voicingShapeOf,
-} from "@oak/content-kit";
+import { AVAILABLE_TENSIONS, type VoicedChord, type VoicingShape, voicingShapeOf } from "@oak/content-kit";
 import { parseNoteList } from "@oak/notation";
 import {
   type ChordId,
@@ -329,9 +323,6 @@ export function staffChordMidis(value: string, meter?: MeterSpec): number[][] {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** Every voicing shape, for a host that lists them. */
-export const SHAPES: readonly VoicingShape[] = VOICING_SHAPES;
 
 // --- tensions -----------------------------------------------------------------------------------------------
 

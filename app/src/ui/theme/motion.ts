@@ -1,8 +1,5 @@
-// Motion tokens and helpers (ux §7.6). CSS reads --oak-dur-*; script-driven motion reads these.
+// Motion helpers (ux §7.6). Durations live in CSS (--oak-dur-*); script-driven motion asks these helpers.
 import { useSyncExternalStore } from "react";
-
-export const DURATION = { fast: 120, base: 200, slow: 360 } as const;
-export const EASE_OUT = "cubic-bezier(.2,.8,.2,1)";
 
 function subscribe(cb: () => void): () => void {
   const obs = new MutationObserver(cb);
@@ -17,11 +14,6 @@ export function isReducedMotion(): boolean {
 /** True while reduced motion is in effect (system setting or the in-app override). */
 export function useReducedMotion(): boolean {
   return useSyncExternalStore(subscribe, isReducedMotion, () => false);
-}
-
-/** Script-side duration: collapses to a ≤120 ms cross-fade under reduced motion. */
-export function duration(kind: keyof typeof DURATION): number {
-  return isReducedMotion() ? Math.min(DURATION[kind], DURATION.fast) : DURATION[kind];
 }
 
 /**

@@ -1093,5 +1093,3 @@ export const drillMachine = setup({
     },
   },
 });
-
-export type DrillMachine = typeof drillMachine;

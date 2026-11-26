@@ -39,8 +39,3 @@ export function resolveSection(
         : matches[ref.nth - 1];
   return s ? [s.startBar, s.startBar + s.bars] : null;
 }
-
-/** The section that starts a span, when the span is a section. */
-export function sectionAt(sections: readonly SectionInfo[], startBar: number): SectionInfo | undefined {
-  return sections.find((s) => s.startBar === startBar);
-}

@@ -34,11 +34,6 @@ import { useCoverMusic } from "./music.ts";
 import { useAlbumTitle } from "./title.ts";
 import { zipStore } from "./zip.ts";
 
-/** Side A as the album and the Coda read it: every core capstone in running order with its released track. */
-export function useSideARecord(): { record: SideARecordView | null; isError: boolean; retry(): void } {
-  return useSideRecord("A");
-}
-
 /** One side as a record (Wave 7: Side B holds the eight track capstones, in release order). */
 export function useSideRecord(side: "A" | "B"): {
   record: SideARecordView | null;

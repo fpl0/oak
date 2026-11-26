@@ -161,8 +161,6 @@ export const NCT_PATTERNS: Readonly<Record<string, readonly NctPattern[]>> = {
   ],
 };
 
-/** The chord sounding at an onset (in eighths) of a pattern. */
-export const chordAt = (p: NctPattern, at8: number): Chord => (at8 < 4 ? p.chords[0] : p.chords[1]);
 export const isChordTone = (step: number, chord: Chord): boolean => TONES[chord].includes(mod(step, 7));
 
 export const melodyNct: Generator = {

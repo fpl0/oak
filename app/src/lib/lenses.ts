@@ -135,11 +135,6 @@ export const LINE_LENS_UNLOCKS: Readonly<Record<LineLensId, UnlockableId>> = {
   bassRoles: "tb.rootNotes" as UnlockableId,
   blueNotes: "scale.blues" as UnlockableId,
 };
-export const LINE_LENS_LABELS: Readonly<Record<LineLensId, string>> = {
-  sections: "Sections",
-  bassRoles: "Bass roles",
-  blueNotes: "Blue notes",
-};
 export type LineLensPrefs = Record<LineLensId, boolean>;
 
 /** The stored line-lens preference (absent fields are on). */
@@ -199,11 +194,6 @@ export const MUSIC_LENS_UNLOCKS: Readonly<Record<MusicLensId, readonly Unlockabl
     "tb.early" as UnlockableId,
     "tb.late" as UnlockableId,
   ],
-};
-export const MUSIC_LENS_LABELS: Readonly<Record<MusicLensId, string>> = {
-  guideTones: "Guide tones",
-  keyPlan: "Key",
-  beatGrid: "Beat grid",
 };
 export type MusicLensPrefs = Record<MusicLensId, boolean>;
 

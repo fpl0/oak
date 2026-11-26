@@ -8,7 +8,6 @@ import {
   degreeSemis,
   MODE_STEPS,
   mod,
-  parseDegree,
   parsePc,
   type RnChord,
   rnRootPc,
@@ -331,9 +330,3 @@ export function comfortShift(midis: readonly number[], low: number, high: number
   }
   return best;
 }
-
-/** True when the degree is chromatic in the key's mode. */
-export function isChromatic(degree: Degree, key: KeySpec): boolean {
-  return typeof stepForDegree(degree, key) === "string";
-}
-export const degreeNum = (d: Degree): number => parseDegree(d).num;

@@ -106,9 +106,6 @@ export const isWritten = (category: string): category is WrittenCategory =>
 /** The meter a written category is in. */
 export const writtenMeter = (category: WrittenCategory): MeterId =>
   category === "compound" ? "6/8" : category === "three-four" ? "3/4" : "4/4";
-/** Units in a bar: sixteenths in the simple meters, eighths in 6/8. */
-export const unitsPerBar = (category: WrittenCategory): number =>
-  category === "compound" ? 6 : category === "three-four" ? 12 : 16;
 
 const sum = (vs: readonly Value[]): number => vs.reduce((s, v) => s + v.len, 0);
 const startsWithNote = (c: Cell): boolean => c[0]?.hit === true;

@@ -25,6 +25,8 @@ import { type AudioStore, sha256 } from "./audio-store.ts";
 import { localWalkthroughFile, walkthroughPath } from "./walkthroughs.ts";
 
 export const KEEP_DAILY = 14;
+/** Tables a data reset keeps: the owner's notes and verdicts are about Oak, not the learner's progress (migration 0013). */
+export const RESET_KEEPS: readonly string[] = ["felt_notes", "proposal_marks"];
 const MANIFEST = "backup.json";
 /** The only file names an archive may carry besides backup.json (export writes, import accepts). */
 const ARCHIVE_AUDIO_PATH =
@@ -423,10 +425,16 @@ export class BackupService {
     return moved;
   }
 
-  /** `POST /api/data/reset`: a safety copy, then every table emptied and the audio folders cleared. */
+  /**
+   * `POST /api/data/reset`: a safety copy, then every table emptied (except `RESET_KEEPS`, the owner's feedback on
+   * Oak itself) and the audio folders cleared.
+   */
   reset(): string {
     const copy = safetyCopy(this.db, this.paths.backupsDir, "pre-reset", this.opts.now());
-    this.#replaceAll(this.db, {});
+    const kept: Record<string, Record<string, unknown>[]> = {};
+    for (const t of RESET_KEEPS)
+      kept[t] = this.db.query(`SELECT * FROM "${t}"`).all() as Record<string, unknown>[];
+    this.#replaceAll(this.db, kept);
     for (const dir of [this.paths.store.audioDir, this.paths.store.albumDir]) {
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true, mode: 0o700 });

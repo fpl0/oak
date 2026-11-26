@@ -17,6 +17,7 @@ import { QueryView } from "../../../ui/kit/QueryState.tsx";
 import { toast } from "../../../ui/kit/Toast.tsx";
 import { ServicesGate } from "../../../workbench/ServicesGate.tsx";
 import { Workbench } from "../../../workbench/Workbench.tsx";
+import { NotesList } from "./NotesList.tsx";
 import { codeOf, countByStatus, QA_STATUS_LABEL, QA_STATUSES, type QaStatus, toTestCase } from "./qa.ts";
 
 const KIND_LABEL: Record<QaReport["kind"], string> = {
@@ -242,12 +243,14 @@ function Queue({ reports }: { reports: QaReport[] }) {
 }
 
 export function ReportsPage() {
-  usePageTitle("Settings · Grading reports");
+  usePageTitle("Settings · Notes and reports");
   const qa = useQaReports();
   return (
     <div className="flex flex-col gap-4" data-testid="grading-reports">
+      <h2 className="text-h2">Notes and reports</h2>
+      <NotesList />
       <header className="min-w-0">
-        <h2 className="text-h2">Grading reports</h2>
+        <h3 className="text-h3">Grading reports</h3>
         <p className="mt-1 text-sm text-text-2">
           Each time you press “Report a grading problem” after a result, it lands here with what you played
           and how it was graded. The reports stay on this computer.

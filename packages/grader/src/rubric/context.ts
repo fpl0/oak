@@ -1,5 +1,5 @@
 // What a rubric rule can read besides the events (contracts §5.6, §6.3–§6.6).
-import type { KeySpec, LearnerProfile, NEvent, ParamValues, Reference } from "@oak/content-kit";
+import type { KeySpec, LearnerProfile, ParamValues, Reference } from "@oak/content-kit";
 import type { NormalizeContext, Normalized } from "../types.ts";
 
 export interface RubricContext extends NormalizeContext {
@@ -40,6 +40,3 @@ export interface RubricContext extends NormalizeContext {
   /** Wave 7 (AC1): the other version of a two-version capstone, evaluated (`GradeContext.otherVersion`). */
   otherVersion?: { id: "a" | "b"; n: Normalized };
 }
-
-/** The learner tracks a rubric reads; Band tracks are never counted (contracts §6.2 item 5). */
-export const learnerEvents = (n: Normalized): NEvent[] => n.all;

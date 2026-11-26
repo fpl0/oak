@@ -3,7 +3,7 @@
 // targets.
 import type { Cue, Degree, KeySpec } from "@oak/content-kit";
 import type { TrackSpec } from "../build.ts";
-import { type RnChord, scaleArg, tonicMidi } from "../kernel.ts";
+import { type RnChord, tonicMidi } from "../kernel.ts";
 import { comfortShift, contextChords, spellVoiced, type Voiced, voiceProgression } from "../music.ts";
 import { chordOf, type Node, rest, seq } from "../pat.ts";
 import { CADENCE_SOUNDS } from "../pools.ts";
@@ -98,4 +98,3 @@ export function singTargets(
     off: startSec + (i + 1) * beatSec,
   }));
 }
-export const scaleLabel = scaleArg;

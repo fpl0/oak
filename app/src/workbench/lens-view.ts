@@ -48,8 +48,6 @@ export interface ViewLabelsInput {
   hasKey: boolean;
 }
 
-const NONE: AnnotationKinds = { degree: false, solfege: false, noteName: false };
-
 function fromRollMode(m: RollLabelMode): AnnotationKinds {
   return {
     degree: m === "degree" || m === "degree+solfege",
@@ -135,5 +133,3 @@ export function noteText(
   if (k.noteName || (k.degree && !label.degree)) parts.push(label.display);
   return parts.join(" ");
 }
-
-export { NONE as NO_LABELS };

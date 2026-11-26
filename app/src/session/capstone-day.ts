@@ -45,11 +45,6 @@ export interface CapstoneDay {
   checksLine: string | null;
 }
 
-/** "C2 Four-Chord Song" → "Four-Chord Song" (the album title of a track). */
-export function capstoneShortTitle(def: Pick<CapstoneDefLike, "id" | "title">): string {
-  return def.title.startsWith(`${def.id} `) ? def.title.slice(def.id.length + 1) : def.title;
-}
-
 /**
  * The title a capstone day shows. The two parts of the core finale read by what they are ("Album Single",
  * "Standard Transcription": content/specs/CF.md), never by their registry prefix; every other capstone keeps its

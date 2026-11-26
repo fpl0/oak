@@ -208,12 +208,6 @@ export function degreeCanvasFill(style: DegreeStyle, host: PatternHost): string 
   return pattern;
 }
 
-/** Reads the active theme from `<html data-theme>` (canvas renderers call this per frame or on change). */
-export function currentTheme(): ThemeName {
-  if (typeof document === "undefined") return "paper";
-  return document.documentElement.dataset.theme === "bark" ? "bark" : "paper";
-}
-
 // --- the illustrated Oak (Wave 7) -----------------------------------------------------------------
 
 /**

@@ -169,12 +169,6 @@ export function songFormMap(song: Pick<SongDef, "answerKey">): FormMap | null {
   return { bars: song.answerKey.bars, cuts: sections.map((s) => s.bars[0]), labels };
 }
 
-/** "mapped by ear" / "revealed": the form map's line in the liner notes (contracts §6.6: a revealed check is named). */
-export function formMapLinerItem(state: Pick<LocalCheck, "passed" | "revealed">): string | null {
-  if (state.revealed) return "the form map";
-  return null;
-}
-
 // --- the last session's rubric (CF-T.S4) --------------------------------------------------------------------
 
 /** The rules a session's draft must meet beside its phrase checks (`CapstoneSessionDef.rubric`); `[]` when none. */

@@ -64,11 +64,6 @@ export function primaryRanges(code: string, ranges: readonly CodeRange[], pitche
   return [{ from: last.from, to: last.to }];
 }
 
-/** `{start,end}` (Strudel) → `{from,to}` (Oak). */
-export function toRanges(locs: readonly { start: number; end: number }[]): CodeRange[] {
-  return locs.map((l) => ({ from: l.start, to: l.end }));
-}
-
 /** Two half-open ranges overlap; a caret (empty range) touching an atom counts. */
 export function overlaps(a: CodeRange, b: CodeRange): boolean {
   if (a.from === a.to) return a.from >= b.from && a.from <= b.to;

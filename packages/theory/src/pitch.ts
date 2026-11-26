@@ -11,7 +11,6 @@ const LETTER_FIFTHS = [0, 2, 4, -1, 1, 3, 5] as const;
 const FIFTHS_ORDER = "FCGDAEB";
 
 export const mod = (n: number, m: number): number => ((n % m) + m) % m;
-export const pcOfNumber = (n: number): Pc => mod(Math.round(n), 12) as Pc;
 
 /** A spelled pitch class: letter index (0 = C) and alteration in semitones. */
 export interface Spelled {
@@ -76,11 +75,6 @@ export function parsePcName(text: string): Spelled | null {
   if (!m) return null;
   return { letter: letterIndex(m[1] as string), alt: accAlt(m[2] ?? "") };
 }
-export function parsePcNameOrThrow(text: string): Spelled {
-  const s = parsePcName(text);
-  if (!s) throw new RangeError(`@oak/theory: not a pitch-class name: "${text}"`);
-  return s;
-}
 
 // --- degrees relative to the major scale ---------------------------------------------------------
 
@@ -110,9 +104,6 @@ export function degreeLabel(num: number, alt: number): string {
 /** Fifths of a degree above a tonic: tonic + degree. */
 export function degreeFifths(num: number, alt: number): number {
   return (DEGREE_FIFTHS[num - 1] as number) + 7 * alt;
-}
-export function degreeSemis(num: number, alt: number): number {
-  return (DEGREE_SEMIS[num - 1] as number) + alt;
 }
 /** Spells a degree above a tonic: ("Eb", 3, −1) → Gb. */
 export function spellDegree(tonic: Spelled, num: number, alt: number): Spelled {

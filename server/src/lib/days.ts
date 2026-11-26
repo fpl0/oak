@@ -106,11 +106,6 @@ export function dayStartInstant(day: string, timeZone: string, rolloverHour = 4)
   return new Date(hi);
 }
 
-/** `YYYY-MM` of a learner day. */
-export function monthOf(day: string): string {
-  return day.slice(0, 7);
-}
-
 /**
  * The learner day never runs backwards (wave2.md known gap 5). Today is the later of the clock's learner day
  * (`raw`) and the latest day Oak already recorded activity on (`floor`: a session or a streak day), as long as

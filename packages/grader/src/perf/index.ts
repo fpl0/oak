@@ -5,7 +5,6 @@
 // GradeResult with the pass rules of §8.1 and §8.4.
 import type {
   Degree,
-  Diagnostic,
   KeySpec,
   LearnerProfile,
   MeterId,
@@ -16,10 +15,9 @@ import type {
 } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import { degreeSemitones, METERS, pcOf } from "@oak/theory";
-import { median, num } from "../analyze/events.ts";
+import { num } from "../analyze/events.ts";
 import { melodyLine } from "../analyze/melody.ts";
 import { selectTrack } from "../analyze/tracks.ts";
-import { diag } from "../feedback/catalog.ts";
 import type { MatchResult, Normalized } from "../types.ts";
 
 /** Tap target times in seconds from the stimulus start: every tempo unit (`'beat'`) or the onsets of a track or drum. */
@@ -237,18 +235,9 @@ export function performancePasses(
   return meanPitch >= s.passHitRate - 1e-9 && missed <= 1;
 }
 
-/** `sing.no-voice` when nothing voiced was heard: a result with status `error`, not an attempt. */
-export function noVoice(db: number): Diagnostic {
-  return diag("sing.no-voice", { db: Math.round(db) });
-}
-
 /** Timing of each tap against its nearest target, for diagnostics placed at a bar and beat. */
 export function tapPlace(tSec: number, cps: number, meter: MeterId): { bar: number; beat: number } {
   const cycles = tSec * cps;
   const bar = Math.floor(cycles) + 1;
   return { bar, beat: 1 + (cycles - Math.floor(cycles)) * METERS[meter].unitsPerBar };
 }
-
-/** Median of the (tap − target) offsets in ms: the constant offset `tap.offset` reports. */
-export const tapOffsetMs = (pairs: readonly [number, number][]): number =>
-  median(pairs.map(([t, a]) => (a - t) * 1000));

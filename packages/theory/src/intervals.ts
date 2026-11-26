@@ -113,9 +113,4 @@ export function invertInterval(interval: string): string {
   return `${q}${inv}`;
 }
 
-/** The letter distance of an interval number, for spelling: a third is 2 letters. */
-export function letterSteps(num: number): number {
-  return (num - 1) % 7;
-}
-
 export { letterIndex };

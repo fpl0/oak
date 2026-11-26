@@ -3,7 +3,7 @@
 import type { Matcher } from "@oak/content-kit";
 import type { RubricContext } from "../rubric/context.ts";
 import { rubricMatch } from "../rubric/index.ts";
-import type { MatcherFn, MatchResult, NormalizeContext, Normalized } from "../types.ts";
+import type { MatchResult, NormalizeContext, Normalized } from "../types.ts";
 import { clampScore } from "./common.ts";
 import { controlsMatch } from "./controls.ts";
 import { eventsMatch } from "./events.ts";
@@ -69,18 +69,6 @@ export function runMatcher(
     }
   }
 }
-
-/** The registry by matcher name, for callers that hold a name. */
-export const MATCHERS: { [K in Matcher["m"]]: MatcherFn<Extract<Matcher, { m: K }>> } = {
-  events: eventsMatch,
-  rhythm: rhythmMatch,
-  melody: melodyMatch,
-  harmony: harmonyMatch,
-  pcset: pcsetMatch,
-  controls: controlsMatch,
-  rubric: (r, a, cfg, ctx) => runMatcher(cfg, r, a, ctx),
-  all: (r, a, cfg, ctx) => runMatcher(cfg, r, a, ctx),
-};
 
 export { compareSlots, qualityCredit } from "./harmony.ts";
 export { bestTransposition, needlemanWunsch } from "./melody.ts";

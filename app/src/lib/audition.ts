@@ -28,9 +28,3 @@ export function auditionCode(code: string, bars = 2): void {
     stopTimer = window.setTimeout(() => p.stop(), bars * cycleSec * 1000 + 150);
   })().catch(() => {});
 }
-
-/** Stops an audition that is playing. */
-export function stopAudition(): void {
-  window.clearTimeout(stopTimer);
-  void player?.then((p) => p.stop());
-}
