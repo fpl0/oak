@@ -15,7 +15,7 @@ import { missingSoundOf } from "../logs.ts";
 import { type HapValue, prebake } from "../pack.ts";
 import { soundKeyOf, warmAll } from "../preload.ts";
 import { songLengthBars } from "../song-compose.ts";
-import { enterWalkthroughScope } from "../walkthrough-scope.ts";
+import { enterWalkthroughScope, setWalkthroughTempo } from "../walkthrough-scope.ts";
 import { boundedQuery, checkSource } from "./bounds.ts";
 import { PieceRenderError, renderFailure } from "./errors.ts";
 import { attachOfflineMaster } from "./master.ts";
@@ -82,18 +82,6 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
       request.soundsRoot,
     ]);
   }
-  // A walkthrough's sample maps and helper load on top of Oak's pack. The frame is thrown away after this one take,
-  // so the scope is never left.
-  if (request.extra) {
-    try {
-      await enterWalkthroughScope(request.extra);
-    } catch (error) {
-      throw new PieceRenderError(
-        "evaluation",
-        `The walkthrough's sounds or helper script could not load: ${String((error as Error)?.message ?? error)}`,
-      );
-    }
-  }
   const session = newSession();
   const mutes = { muted: new Set(request.muted), solo: request.solo };
   const repl = core.repl({
@@ -131,6 +119,20 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
       session.error = error;
     },
   }) as OfflineRepl;
+  // A walkthrough's sample maps and helper load on top of Oak's pack, with this repl's scheduler as the tempo her
+  // helper's `setCpm` sets (as on strudel.cc, where a prebake runs beside the REPL). The frame is thrown away after
+  // this one take, so the scope is never left.
+  if (request.extra) {
+    setWalkthroughTempo({ get: () => repl.scheduler.cps, set: (cps) => repl.setCps(cps) });
+    try {
+      await enterWalkthroughScope(request.extra);
+    } catch (error) {
+      throw new PieceRenderError(
+        "evaluation",
+        `The walkthrough's sounds or helper script could not load: ${String((error as Error)?.message ?? error)}`,
+      );
+    }
+  }
   const pattern = await repl.evaluate(request.code, false);
   if (session.error || !pattern)
     throw new PieceRenderError(
@@ -152,6 +154,11 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
     if (error instanceof PieceRenderError) throw error;
     throw new PieceRenderError("evaluation", friendlyEvalError(String(error), request.code).message);
   }
+  // Read before any hap is played: superdough rewrites a played value's `s` to its key (`bank_s`) in place.
+  const played =
+    request.cycles !== undefined
+      ? { sounds: soundsOf(haps), defaultSound: String(webaudio.getDefaultValue("s")) }
+      : {};
   progress(0.05);
   // Bar 1 starts one scheduling step in, so its notes are queued while the graph already renders (prerollFrames).
   const preroll = prerollFrames(request.sampleRate);
@@ -235,9 +242,7 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
     durationS,
     tailS: durationS - length.seconds,
     missingSounds: [],
-    ...(request.cycles !== undefined
-      ? { sounds: soundsOf(haps), defaultSound: String(webaudio.getDefaultValue("s")) }
-      : {}),
+    ...played,
   };
 }
 

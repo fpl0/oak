@@ -9,7 +9,7 @@
 //   OAK_E2E_SHIFT=600 bun x playwright test -c packages/strudel/e2e/playwright.config.ts \
 //     packages/strudel/e2e/walkthrough-check.pw.ts --project autoplay
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WalkthroughDef } from "@oak/content-kit";
@@ -18,7 +18,7 @@ import { toolbox } from "../../../content/toolbox.ts";
 import { SAMPLE_WALKTHROUGH } from "../../../content/walkthroughs/_sample/def.ts";
 import { SAMPLE_STEP_FILES, writeSampleWalkthrough } from "../../../content/walkthroughs/_sample/fixture.ts";
 import { pageRenderer, serveWalkthroughFiles } from "../../../scripts/walkthroughs/check-browser.ts";
-import { type CheckReport, checkWalkthrough } from "../../../scripts/walkthroughs/check-lib.ts";
+import { type CheckReport, checkWalkthrough, scopeSpecOf } from "../../../scripts/walkthroughs/check-lib.ts";
 import { indexToolbox } from "../../grader/src/lint/toolbox.ts";
 import { stepFacts } from "../../grader/src/lint/walkthrough-facts.ts";
 
@@ -169,4 +169,43 @@ test("both renders play inside the scope: the walkthrough's pack sound and her h
     await withStep(SAMPLE_WALKTHROUGH, 1, 'setcpm(120/4)\ndrums: s("wtkick*4")\n'),
   );
   expect(linesOf(kickOnly, 1)).toEqual(["step 1: missing-sound wtkick"]);
+});
+
+test("a prebake as strudel.cc runs one: her tempo, a `$:` line, a slider; a banked sound is checked under its own key", async ({
+  page,
+}) => {
+  // Oak-written, shaped like a creator's prebake: a call to her own sample server (stubbed as the def writes it), a
+  // top-level tempo and a silent labelled line.
+  await mkdir(join(root, "deps"), { recursive: true });
+  await writeFile(
+    join(root, "deps/prebake.strudel"),
+    "samples('http://localhost:5432')\nsetCpm(140 / 4)\nregister('wtgain', (x, pat) => pat.gain(x))\n$: s(\"white\").clip(0).gain(0)\n",
+  );
+  const scoped: WalkthroughDef = {
+    ...SAMPLE_WALKTHROUGH,
+    helper: {
+      file: "deps/prebake.strudel",
+      repo: "https://example.com/helper.git",
+      commit: "0123456789abcdef0123456789abcdef01234567",
+      names: ["wtgain"],
+      stubs: [{ call: "samples('http://localhost:5432')", why: "her own sample server" }],
+    },
+  };
+  const code = '$: s("bd:2!4").bank("oak909").wtgain(slider(0.9))\n_$: s("hh*8")\n';
+  const report = await check(page, await withStep(scoped, 1, code));
+  expect(linesOf(report, 1)).toEqual(['step 1 "A kick on every beat": ok']);
+
+  // What the render saw: her tempo (140 BPM in 4/4), only the step's own unmuted line, under superdough's key.
+  const renderer = await pageRenderer(page);
+  const spec = scopeSpecOf(scoped, await readFile(join(root, "deps/prebake.strudel"), "utf8"));
+  const rendered = await renderer.render(code, spec, 4);
+  expect(rendered.ok && rendered.sounds).toEqual(["oak909_bd"]);
+  expect(rendered.ok && rendered.cps).toBeCloseTo(140 / 4 / 60, 9);
+
+  // The banked kick at gain 0 is reported silent under that key, not under a doubled one.
+  const silent = await check(
+    page,
+    await withStep(scoped, 1, '$: s("bd:2!4").bank("oak909").wtgain(slider(0))\n$: s("hh*8")\n'),
+  );
+  expect(linesOf(silent, 1)).toEqual(["step 1: silent oak909_bd"]);
 });
