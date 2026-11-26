@@ -66,13 +66,15 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
   );
   const placed = useMemo(() => layoutIllustratedOak(graph), [graph]);
   const walkthroughs = props.walkthroughs ?? EMPTY_WALKTHROUGHS;
-  const layout = useMemo(
-    () => ({
-      ...placed,
-      walkthroughs: placed.walkthroughs.filter((slot) => walkthroughs.some((w) => w.id === slot.id)),
-    }),
-    [placed, walkthroughs],
+  // Query results and titles can change without changing which authored slots are visible.
+  // Keep focus/reveal callbacks stable in that case, including the first empty query result.
+  const visibleIds = JSON.stringify(
+    placed.walkthroughs.filter((slot) => walkthroughs.some((w) => w.id === slot.id)).map((slot) => slot.id),
   );
+  const layout = useMemo(() => {
+    const ids = new Set<string>(JSON.parse(visibleIds));
+    return { ...placed, walkthroughs: placed.walkthroughs.filter((slot) => ids.has(slot.id)) };
+  }, [placed, visibleIds]);
   const focusNodes = useMemo(() => treeFocusNodes(layout), [layout]);
   const focusById = useMemo(() => new Map(focusNodes.map((n) => [n.id, n])), [focusNodes]);
   const theme = useThemeName();
@@ -120,11 +122,11 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
     (v: View) =>
       clampView(
         v,
-        layout,
+        placed,
         Math.max(1, size.current.w - (latest.current.panelOpen ? PANEL_WIDTH : 0)),
         size.current.h,
       ),
-    [layout],
+    [placed],
   );
   const reveal = useCallback(
     (id: string) => {
@@ -161,22 +163,23 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       const { w, h } = size.current;
       const inset = latest.current.panelOpen ? PANEL_WIDTH : 0;
       if (kind === "focus" && id) {
-        if (view.current.k < 0.55) paint(fitWidth(layout, w, h));
+        if (view.current.k < 0.55) paint(fitWidth(placed, w, h));
         focusLeaf(id);
-      } else if (kind === "fit") paint(fitAll(layout, w - inset, h));
-      else if (kind === "fit-width") paint(fitWidth(layout, w, h));
+      } else if (kind === "fit") paint(fitAll(placed, w - inset, h));
+      else if (kind === "fit-width") paint(fitWidth(placed, w, h));
       else paint(constrain(zoomAt(view.current, kind === "zoom-in" ? 1.25 : 0.8, (w - inset) / 2, h / 2)));
     },
-    [layout, focusLeaf, paint, constrain],
+    [placed, focusLeaf, paint, constrain],
   );
 
+  // Visibility never changes the tree's bounds. Only geometry or an actual resize re-fits the view.
   useLayoutEffect(() => {
     const el = svg.current;
     if (!el) return;
     const measure = () => {
       const { width: w, height: h } = el.getBoundingClientRect();
       size.current = { w, h };
-      paint(fitAll(layout, Math.max(1, w - (latest.current.panelOpen ? PANEL_WIDTH : 0)), h));
+      paint(fitAll(placed, Math.max(1, w - (latest.current.panelOpen ? PANEL_WIDTH : 0)), h));
       setReady(true);
     };
     measure();
@@ -187,7 +190,7 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       cancelAnimationFrame(frame.current);
       frame.current = 0;
     };
-  }, [layout, paint]);
+  }, [placed, paint]);
 
   const lastSeq = useRef(-1);
   useEffect(() => {
