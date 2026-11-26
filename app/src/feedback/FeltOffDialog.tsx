@@ -6,11 +6,11 @@ import { Button } from "../ui/kit/Button.tsx";
 import { Dialog } from "../ui/kit/Dialog.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
 import { buildFeltNote, type CaptureInput, contextSummary } from "./capture.ts";
-import { feltOffContext, useFeltOff } from "./store.ts";
+import { useFeltOff } from "./store.ts";
 
 export function FeltOffDialog() {
   const open = useFeltOff((s) => s.open);
-  const context = feltOffContext();
+  const context = useFeltOff((s) => s.context);
   return open && context ? <NoteDialog context={context} /> : null;
 }
 

@@ -15,29 +15,41 @@ function snapshot<T>(value: T): T {
     return value && typeof value === "object" ? ({ ...value } as T) : value;
   }
 }
-let captured: Omit<CaptureInput, "note"> | null = null;
-export const feltOffContext = () => captured;
+export type FeltOffContext = Omit<CaptureInput, "note">;
 
-export const useFeltOff = create<{ open: boolean; setOpen(open: boolean): void }>((set, get) => ({
+/** What the page held when the dialog opened (captured synchronously, before the dialog takes focus). */
+function captureNow(): FeltOffContext {
+  const editors = [...(peekOak()?.editors.values() ?? [])].filter(
+    (editor) => !editor.disposed && editor.view.dom.isConnected,
+  );
+  const editor = editors.find((editor) => editor.view.hasFocus) ?? editors.at(-1);
+  return {
+    location: { pathname: window.location.pathname, search: window.location.search },
+    pageTitle: document.title,
+    subject: snapshot(useTutorContext.getState().subject),
+    editorCode: editor?.getCode() ?? null,
+    theme: document.documentElement.dataset.theme ?? usePrefs.getState().theme,
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    errors: recentErrors(),
+  };
+}
+
+/**
+ * The context lives in the store's state, read through the hook: a plain getter called during render is memoised by
+ * the React Compiler, which kept the dialog on the first (empty) context.
+ */
+export const useFeltOff = create<{
+  open: boolean;
+  context: FeltOffContext | null;
+  setOpen(open: boolean): void;
+}>((set, get) => ({
   open: false,
+  context: null,
   setOpen(open) {
     if (open === get().open) return;
-    // Capture synchronously, before the dialog takes focus or React renders a different page.
-    if (open) {
-      const editors = [...(peekOak()?.editors.values() ?? [])].filter(
-        (editor) => !editor.disposed && editor.view.dom.isConnected,
-      );
-      const editor = editors.find((editor) => editor.view.hasFocus) ?? editors.at(-1);
-      captured = {
-        location: { pathname: window.location.pathname, search: window.location.search },
-        pageTitle: document.title,
-        subject: snapshot(useTutorContext.getState().subject),
-        editorCode: editor?.getCode() ?? null,
-        theme: document.documentElement.dataset.theme ?? usePrefs.getState().theme,
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        errors: recentErrors(),
-      };
-    } else captured = null;
-    set({ open });
+    set(open ? { open, context: captureNow() } : { open, context: null });
   },
 }));
+
+/** The context of the open dialog, outside React (tests). */
+export const feltOffContext = (): FeltOffContext | null => useFeltOff.getState().context;
