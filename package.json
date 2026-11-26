@@ -35,6 +35,7 @@
     "test:changed": "bun scripts/changed.ts test",
     "e2e:changed": "bun scripts/changed.ts e2e",
     "check:changed": "bun scripts/changed.ts check",
+    "proposals": "bun scripts/proposals.ts",
     "content:build": "bun scripts/content/build.ts",
     "content:new": "bun scripts/content/new.ts",
     "content:check": "bun scripts/content/check.ts",
