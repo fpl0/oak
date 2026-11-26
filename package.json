@@ -38,6 +38,7 @@
     "content:build": "bun scripts/content/build.ts",
     "content:new": "bun scripts/content/new.ts",
     "content:check": "bun scripts/content/check.ts",
+    "walkthrough:fetch": "bun scripts/walkthroughs/fetch.ts",
     "theory": "bun packages/theory/src/cli.bun.ts",
     "sounds:mirror": "bun scripts/sounds/mirror.ts",
     "sounds:check": "bun scripts/sounds/check.ts",
