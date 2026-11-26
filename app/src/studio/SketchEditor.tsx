@@ -104,7 +104,15 @@ type SaveStatus =
 // A style is named as everywhere else, capitalised ("Band: Oak (Jazz-soul style)").
 const flavourLabel = (id: string) => FLAVOUR_LABEL[id] ?? id;
 
-export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
+export interface SketchEditorProps {
+  sketch: SketchDetail;
+  /** Walkthrough pages and walkthrough sketches opened in Studio share this tutor identity. */
+  tutorSubject?: { subjectKind: "walkthrough"; subjectId: string };
+  extraNames?: string[];
+  prelude?: string;
+}
+
+export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: SketchEditorProps) {
   const id = sketch.id;
   const navigate = useNavigate();
   const content = useContent();
@@ -175,7 +183,10 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
   const bandNow = (): SketchBand | null => (band ? { ...band, mutes: bandMutesOf(mutes.current) } : null);
   const bandSetup = bandSetupFor(band, bands, keySpec, bandReached(progress.data));
   const lessonCtx = { key: keySpec, meter, defaultBpm: latest.bpm ?? 90, loopBars: length };
-  const lintCtx = studioLint(unlocked, meter, keySpec);
+  const lintCtx = {
+    ...studioLint(unlocked, meter, keySpec),
+    ...(extraNames === undefined ? {} : { extraNames }),
+  };
 
   // --- saving ---------------------------------------------------------------------------------------
   const lengthRef = useRef(length);
@@ -213,6 +224,7 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
           meter: d.meter,
           key: d.key,
           bars: analysisBars(d.code),
+          ...(prelude === undefined ? {} : { prelude }),
         });
         const res = await addVersion.mutateAsync({
           params: { id },
@@ -321,7 +333,7 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
   );
 
   // --- the locked-tool hints (studio lint, never a block) ---------------------------------------------
-  const lintKey = `${liveCode}|${meter}|${keySpec?.tonic ?? ""}${keySpec?.mode ?? ""}|${unlocked.size}`;
+  const lintKey = `${liveCode}|${meter}|${keySpec?.tonic ?? ""}${keySpec?.mode ?? ""}|${unlocked.size}|${JSON.stringify(extraNames ?? [])}`;
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
@@ -374,7 +386,8 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
   const trackTips = trackLensTips(trackFacts, trackOpen).slice(0, 3);
 
   // --- the tutor's subject: this sketch -----------------------------------------------------------------
-  const thread = { subjectKind: "sketch" as const, subjectId: id };
+  const thread = tutorSubject ?? { subjectKind: "sketch" as const, subjectId: id };
+  const { subjectKind, subjectId } = thread;
   const onHarmony = useSubjectHarmony(thread);
   useEffect(() => {
     setSubject({
@@ -386,21 +399,21 @@ export function SketchEditor({ sketch }: { sketch: SketchDetail }) {
       code: liveRef.current,
     });
     return () => clearSubject(thread);
-  }, [id]);
+  }, [id, subjectKind, subjectId]);
   // Oak 2.0 W1: Jam closes the tutor with its own notice (not the checkpoint copy); editing opens it again.
   useEffect(() => {
     patchSubject(thread, { tutorOpen: chrome.tutorOpen, closedNotice: JAM_TUTOR_NOTICE });
-  }, [chrome.tutorOpen]);
+  }, [chrome.tutorOpen, subjectKind, subjectId]);
   useEffect(() => {
     patchSubject(thread, { title: sketch.title, code: liveCode });
-  }, [liveCode, sketch.title]);
+  }, [liveCode, sketch.title, subjectKind, subjectId]);
   // The tutor's Apply lands in this editor as one undoable change; the next Run saves it as a version. The W1 editor
   // slots write code through the same path.
   const applyCode = (code: string) => {
     if (!applyToEditor(editorDomId, code)) return;
     setLiveCode(code);
   };
-  useEffect(() => registerTutorHost({ thread, sketchId: id, applyCode }), [id]);
+  useEffect(() => registerTutorHost({ thread, sketchId: id, applyCode }), [id, subjectKind, subjectId]);
 
   // --- keys -------------------------------------------------------------------------------------------
   useHotkeys([
