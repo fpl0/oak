@@ -16,7 +16,6 @@ import {
   rnToChord,
   romanOf,
   SCHEMAS,
-  toLeadSheet,
   triadCore,
 } from "@oak/theory";
 import { mod12, pitched, ratKey, sounding } from "./events.ts";
@@ -241,13 +240,6 @@ export function unclustered(slot: ChordSlot): ChordSlot {
   const fifth = core.quality === "dim" ? 6 : core.quality === "aug" ? 8 : 7;
   const whole = [0, third, fifth].every((i) => pcs.includes(mod12(core.rootPc + i)));
   return whole ? slot : { ...slot, chord: null };
-}
-/** Slots built from chord symbols alone, one per bar or per given span (staged dictation answers). */
-export function slotsFromChords(
-  chords: readonly (ChordId | null)[],
-  spans: readonly [Rat, Rat][],
-): ChordSlot[] {
-  return chords.map((chord, i) => ({ span: spans[i] ?? [rat(i), rat(i + 1)], chord, midis: [], ids: [] }));
 }
 
 /** The Roman numeral of every slot (`null` where the slot has no chord). */
@@ -584,19 +576,6 @@ export function voiceLeadingOfSlots(slots: readonly ChordSlot[]): { at: Rat; vl:
   }
   return out;
 }
-/** How far the top voice moves at each chord change. */
-export function topVoiceMoves(slots: readonly ChordSlot[]): { at: Rat; move: number }[] {
-  const out: { at: Rat; move: number }[] = [];
-  for (let i = 1; i < slots.length; i++) {
-    const [a, b] = [slots[i - 1] as ChordSlot, slots[i] as ChordSlot];
-    if (a.midis.length > 0 && b.midis.length > 0)
-      out.push({
-        at: b.span[0],
-        move: Math.abs((b.midis[b.midis.length - 1] as number) - (a.midis[a.midis.length - 1] as number)),
-      });
-  }
-  return out;
-}
 
 /** Whether a pitch class is the chord's third or seventh (the sixth stands in for a missing seventh). */
 export function isGuideTone(pc: number, chord: ChordId): boolean {
@@ -632,36 +611,4 @@ export function guideToneLine(
     } else misses.push(slot.span[0]);
   }
   return { ratio: n === 0 ? 0 : hits / n, maxMove, n, misses };
-}
-
-/** Muddy low intervals: a third or less below C3, a fourth below A2, a fifth below B♭1. */
-export function lowIntervalViolations(
-  events: readonly NEvent[],
-): { at: Rat; low: number; interval: number }[] {
-  const out: { at: Rat; low: number; interval: number }[] = [];
-  const seen = new Set<string>();
-  for (const e of pitched(events)) {
-    const here = sounding(events, e.onset)
-      .map((x) => x.midi)
-      .sort((a, b) => a - b);
-    for (let i = 0; i + 1 < here.length; i++) {
-      const low = here[i] as number;
-      const interval = (here[i + 1] as number) - low;
-      const bad =
-        (interval >= 1 && interval <= 4 && low < 48) ||
-        (interval === 5 && low < 45) ||
-        (interval === 7 && low < 34);
-      const key = `${ratKey(e.onset)}|${low}|${interval}`;
-      if (bad && !seen.has(key)) {
-        seen.add(key);
-        out.push({ at: e.onset, low, interval });
-      }
-    }
-  }
-  return out;
-}
-
-/** Lead-sheet text of a slot for messages and the analysis summary. */
-export function slotLabel(slot: ChordSlot): string {
-  return slot.chord ? toLeadSheet(slot.chord) : (slot.symbol ?? "?");
 }

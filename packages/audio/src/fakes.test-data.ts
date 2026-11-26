@@ -104,16 +104,6 @@ export class FakeContext {
   }
 }
 
-/** A clock-driven sleep: each call advances the fake context by `ms` and lets `onTick` push frames. */
-export function fakeSleep(ctx: FakeContext, onTick?: (from: number, to: number) => void) {
-  return async (ms: number): Promise<void> => {
-    const from = ctx.currentTime;
-    ctx.advance(ms / 1000);
-    onTick?.(from, ctx.currentTime);
-    await Promise.resolve();
-  };
-}
-
 /** Frames every hop between two context times for a "signal" given as a function of the window centre. */
 export function framesBetween(
   from: number,

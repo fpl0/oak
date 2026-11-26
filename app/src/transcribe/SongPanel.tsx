@@ -48,8 +48,6 @@ import {
   songTitleText,
   songVerdict,
   spanLoop,
-  type TimelineMark,
-  timelineMarks,
   withChanges,
 } from "./song.ts";
 
@@ -676,9 +674,4 @@ function ShownSpan({
       />
     </Card>
   );
-}
-
-/** The timeline's marks for a song item (exported for the page and the X2 workspace). */
-export function songMarks(level: SongLevel, given: SongGiven): TimelineMark[] {
-  return timelineMarks(level, given);
 }

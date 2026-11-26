@@ -31,23 +31,6 @@ export interface SectionLoop {
   tag: string;
 }
 
-/** What a surface hands the ribbon / form map. */
-export interface FormViewHostProps {
-  /** `[]` with no `arrange()` (the ribbon is hidden; the form map says "Write one arrange() per labelled track"). */
-  sections: readonly FormViewSection[];
-  /** Energy per bar, 0–1 (the curve under the ribbon, U09.L04). */
-  energy: readonly number[];
-  totalBars: number;
-  /** The arranged tracks disagree: the first disagreement in words (`form.inconsistent-arrange`), else `null`. */
-  inconsistent: string | null;
-  /** The bar playing now (0-based), `null` when stopped. */
-  currentBar: number | null;
-  /** The section loop in force, `null` when none. */
-  loop: SectionLoop | null;
-  /** Loop a section (`null` stops the section loop). Keyboard: Enter on a focused section toggles its loop. */
-  onLoop(loop: SectionLoop | null): void;
-}
-
 const title = (tag: string): string => {
   const m = /^([a-z]+)(\d+)?$/.exec(tag);
   if (!m) return tag;

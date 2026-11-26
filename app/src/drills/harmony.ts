@@ -487,7 +487,6 @@ export function chordComparePlan(trial: Trial<unknown>, got: Answer | null): Aud
 // --- staged chord dictation: bass → quality → numerals ---------------------------------------------
 
 export type ChordStep = "bass" | "quality" | "rn";
-export const CHORD_STEPS: readonly ChordStep[] = ["bass", "quality", "rn"];
 export const STEP_TITLES: Readonly<Record<ChordStep, string>> = {
   bass: "Bass",
   quality: "Quality",

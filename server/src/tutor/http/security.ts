@@ -29,7 +29,6 @@ export type DenyReason = "host" | "preflight" | "origin" | "fetch-site" | "x-oak
 
 export const OAK_HEADER = "x-oak";
 export const DEFAULT_PORT = 8787;
-export const VITE_DEV_PORT = 5173;
 
 /** The allowlist for a server on `port`. In dev, pass the Vite port too: its proxy keeps the Host. */
 export function localSecurity(

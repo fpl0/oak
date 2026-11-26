@@ -472,11 +472,3 @@ export function revealCode(ex: Exercise): string | null {
     return ex.grading.reference.solutions[0] ?? null;
   return null;
 }
-
-/** "Bar 2" style list of unique bars, for calm summaries. */
-export function barsText(bars: readonly number[]): string {
-  const u = [...new Set(bars)].sort((a, b) => a - b);
-  if (u.length === 0) return "";
-  if (u.length === 1) return `bar ${u[0]}`;
-  return `bars ${u.slice(0, -1).join(", ")} and ${u[u.length - 1]}`;
-}

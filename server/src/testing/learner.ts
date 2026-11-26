@@ -3,7 +3,6 @@
 // lesson completion with a saved Make, checkpoints, capstones, the Coda. Grading happens in the browser in
 // the real app; here the learner posts the grade a browser would have computed (`gradeResult`).
 import type {
-  CapstoneReleaseResult,
   CheckpointAttemptStart,
   CheckpointOutcome,
   DrillFinish,
@@ -41,17 +40,6 @@ export function rng(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-export interface DayLog {
-  day: string;
-  plan: SessionPlan;
-  session: Session | null;
-  warmup: { item: WarmupItem; finish: DrillFinish | null }[];
-  summary: SessionSummary | null;
-  complete: LessonCompleteResult | null;
-  checkpoint: CheckpointOutcome | null;
-  release: CapstoneReleaseResult | null;
 }
 
 export class SimLearner {

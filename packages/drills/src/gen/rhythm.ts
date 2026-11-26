@@ -14,7 +14,7 @@ import {
 } from "@oak/content-kit";
 import { METERS } from "@oak/theory";
 import { buildPiece, fmtNum, type Piece, type TrackSpec } from "../build.ts";
-import { atom, chordOf, line, type Node, query, rest, seq } from "../pat.ts";
+import { atom, chordOf, line, type Node, rest, seq } from "../pat.ts";
 import type { Rng } from "../types.ts";
 import {
   cueOf,
@@ -863,9 +863,4 @@ export const oddGrouping: Generator = {
   },
 };
 
-/** Tap targets helper for tests and the app: onsets of a track inside bars [from, to). */
-export function trackOnsets(trial: TrialBody, track: string): Rat[] {
-  return trial.events.filter((e) => e.track === track).map((e) => e.onset);
-}
-export const _test = { VOCAB, GROOVES, CLAVES, query };
 export type { Answer };

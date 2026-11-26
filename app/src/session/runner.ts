@@ -92,8 +92,6 @@ export function isSessionSurface(path: string): boolean {
   );
 }
 
-export type SessionRunner = ReturnType<typeof createRunner>;
-
 export function createRunner(deps: RunnerDeps) {
   const view = create<RunnerView>(() => INITIAL_VIEW);
   let navigate: ((to: SessionPath) => void) | null = null;

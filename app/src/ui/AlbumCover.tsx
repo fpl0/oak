@@ -13,13 +13,10 @@ import {
   seededRandom,
   WOODS,
 } from "../album/cover.ts";
-import { DEFAULT_ALBUM_TITLE, useAlbumTitle } from "../album/title.ts";
+import { useAlbumTitle } from "../album/title.ts";
 import { PARTS_PALETTE } from "./theme/palette.ts";
 
 export { seededRandom };
-
-/** The default album name printed on every cover (ux §5.3); the learner's own comes from `useAlbumTitle`. */
-export const ALBUM_TITLE = DEFAULT_ALBUM_TITLE;
 
 export interface Ring {
   r: number;

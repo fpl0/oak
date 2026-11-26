@@ -39,7 +39,6 @@ import {
   parseChordSymbol,
   polymeterPeriod,
   REGISTER_ROLES,
-  swingRatio,
   toCode,
   tritoneSub,
   voicingType,
@@ -543,13 +542,6 @@ export function microLens(
     }
   }
   return { marks, tracks };
-}
-
-/** The swing ratio a track's measured swing position gives (`p`: the off-beat's place in its pair, 1/2 … 1). */
-export function ratioOfPosition(p: number): number | null {
-  const amount = 2 * p - 1;
-  if (!(amount > 0 && amount < 1)) return null;
-  return swingRatio(amount);
 }
 
 // --- registers ---------------------------------------------------------------------------------------------

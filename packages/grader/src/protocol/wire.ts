@@ -6,7 +6,6 @@ import type { GradeResult, GradingMode } from "@oak/content-kit";
 import type {
   CompareRequest,
   GraderErrorInfo,
-  GraderInit,
   GraderReady,
   GraderRequest,
   GraderResponse,
@@ -27,10 +26,6 @@ export function decodeWire<T>(text: string): T {
     return v;
   }) as T;
 }
-
-/** A message from a backend: the ready handshake or a response. */
-export type BackendMessage = GraderReady | GraderResponse;
-export type HostMessage = GraderInit | GraderRequest;
 
 export function isReady(msg: unknown): msg is GraderReady {
   return typeof msg === "object" && msg !== null && (msg as { kind?: unknown }).kind === "ready";

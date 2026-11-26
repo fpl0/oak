@@ -130,33 +130,6 @@ export function syncopation(events: readonly NEvent[], meter: MeterId | MeterSpe
   return { total, count: at.length, perBar, at };
 }
 
-/** Onsets that do not lie on a grid of `perBar` equal steps (8 = the 8th grid of 4/4). */
-export function offGrid(events: readonly NEvent[], perBar: number): Rat[] {
-  return onsets(events).filter((o) => (R.frac(o)[0] * perBar) % R.frac(o)[1] !== 0);
-}
-
-/**
- * Grouping of an odd meter from the music: group starts are kick onsets, or else onsets with gain ≥ 0.9
- * of the loudest; the grouping is the successive differences in tempo units from the downbeat.
- */
-export function oddGrouping(events: readonly NEvent[], meter: MeterId | MeterSpec): number[] {
-  const m = specOf(meter);
-  const U = m.unitsPerBar;
-  const first = events.reduce((c, e) => Math.min(c, R.floor(e.onset)), Number.POSITIVE_INFINITY);
-  const bar = events.filter((e) => R.floor(e.onset) === first);
-  const kicks = bar.filter((e) => e.drum === "kick");
-  const max = bar.reduce((g, e) => Math.max(g, e.gain), 0);
-  const accents = kicks.length > 0 ? kicks : bar.filter((e) => e.gain >= 0.9 * max);
-  const starts = new Set<number>([0]);
-  for (const e of accents) {
-    const f = R.frac(e.onset);
-    const unit = (f[0] * U) / f[1];
-    if (Number.isInteger(unit)) starts.add(unit);
-  }
-  const sorted = [...starts].sort((a, b) => a - b);
-  return sorted.map((s, i) => (sorted[i + 1] ?? U) - s);
-}
-
 export interface MeterGuess {
   meter: MeterId;
   /** Every onset lies on the meter's own grid. */

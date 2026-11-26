@@ -1,8 +1,6 @@
 // Small exact-rational helpers on top of @oak/content-kit's `R` that only the quantizer needs.
 import { R, type Rat, rat } from "@oak/content-kit";
 
-export const Z: Rat = [0, 1];
-
 export function isPow2(x: number): boolean {
   return x > 0 && Number.isInteger(x) && (x & (x - 1)) === 0;
 }
@@ -39,4 +37,3 @@ export function toRat(x: number, maxDen = 1000): Rat {
   }
   return rat(h1, k1);
 }
-export const key = (x: Rat): string => R.str(x);

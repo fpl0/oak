@@ -2,7 +2,7 @@
 import type { MeterId, NEvent, Rat } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
 import { METERS } from "@oak/theory";
-import { onsets, ratKey } from "./events.ts";
+import { ratKey } from "./events.ts";
 
 /** True when `a` and `b` are within `tol` of each other (exact when `tol` is 0). */
 export const near = (a: Rat, b: Rat, tol: Rat): boolean => R.lte(R.abs(R.sub(a, b)), tol);
@@ -186,10 +186,4 @@ export function velocityGhosts(
     const step = R.mul(R.frac(e.onset), [perBar, 1]);
     return step[1] === 1 && step[0] % 2 === 1;
   });
-}
-
-/** Onsets shared by two lines (within `tol`). */
-export function sharedOnsets(a: readonly NEvent[], b: readonly NEvent[], tol: Rat = [0, 1]): Rat[] {
-  const ob = onsets(b);
-  return onsets(a).filter((x) => ob.some((y) => near(x, y, tol)));
 }

@@ -370,16 +370,6 @@ export function titleOf(id: string | null | undefined, titles: Map<string, strin
   return id;
 }
 
-export const TOOL_KIND_LABEL: Record<string, string> = {
-  tool: "Code",
-  sound: "Sounds",
-  scale: "Scales",
-  chord: "Chords",
-  feature: "Features",
-  template: "Templates",
-  lens: "Lenses",
-};
-
 /** The (first) session that unlocks a tool. */
 export function unlockSite(t: Pick<ToolEntry, "unlock">): string {
   const at = t.unlock.at;

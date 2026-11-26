@@ -1,8 +1,7 @@
 // The generated ladder L1–L4 in Transcribe (contracts §2.9, §6.12; wave4.md §5.4): what the learner is given,
 // the code they start from, L3's stages (bass first), and a check's result as per-bar lines. Pure.
-import type { LadderItem, LadderState } from "@oak/api";
+import type { LadderState } from "@oak/api";
 import type { GradeResult, KeySpec, MeterId } from "@oak/content-kit";
-import { R } from "@oak/content-kit";
 import { scaleName } from "@oak/pitch";
 import { type Degree, syllableOf, tempoLine } from "@oak/theory";
 import { formatKey } from "../lib/format.ts";
@@ -86,17 +85,6 @@ export interface Given {
   key: KeySpec | null;
   pickupBeats: number | null;
   bars: number;
-}
-
-export function givenOf(item: Pick<LadderItem, "given">): Given {
-  const g = item.given;
-  return {
-    bpm: g.bpm,
-    meter: g.meter,
-    key: g.key,
-    pickupBeats: g.pickup ? R.toNum(g.pickup.units) : null,
-    bars: g.bars,
-  };
 }
 
 /** The given facts as short chips (contracts §6.12: tempo, meter, key and pickup are given). */

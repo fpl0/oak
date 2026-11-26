@@ -10,7 +10,6 @@ import type {
   LearnerProfile,
   LevelParams,
   Md,
-  MeterId,
   ScaleMode,
   SkillRef,
   SoundId,
@@ -65,10 +64,6 @@ export function num(level: LevelParams, key: string, fallback: number): number {
 export function str<T extends string = string>(level: LevelParams, key: string, fallback: NoInfer<T>): T {
   const v = level[key];
   return typeof v === "string" ? (v as T) : fallback;
-}
-export function bool(level: LevelParams, key: string, fallback = false): boolean {
-  const v = level[key];
-  return typeof v === "boolean" ? v : fallback;
 }
 export function range(level: LevelParams, key: string, fallback: [number, number]): [number, number] {
   const v = level[key];
@@ -204,5 +199,3 @@ export function silentTrial(
 ): TrialBody {
   return { params, code, events: [], cps: 0.5, preload: [], cue, expected };
 }
-
-export const meterOf = (ctx: GenCtx, fallback: MeterId = "4/4"): MeterId => str(ctx.level, "meter", fallback);

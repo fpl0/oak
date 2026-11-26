@@ -41,8 +41,6 @@ import { useQuietChosen } from "../use-voice.ts";
 import { PartActions, PartFrame, type PartProps, ResultRow, StatusSlot, useSaveRun } from "./common.tsx";
 
 export const PRIVACY_LINE = "Your voice is analysed live on this computer. Nothing is recorded or sent.";
-/** What "Set up later" does on the mic step, said where it is offered. */
-export const QUIET_LINE = "Set up later switches on Quiet mode: singing steps become listening steps.";
 
 type Phase =
   | "ask"

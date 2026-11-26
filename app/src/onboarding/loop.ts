@@ -12,7 +12,6 @@ chords: chord("<C Am F G>").voicing().s("rhodes").gain(.5)
 mel: n("<[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]>").scale("C4:major").s("piano")`;
 
 export const LOOP_BPM = 92;
-export const LOOP_BARS = 4;
 
 export type Layer = "drums" | "bass" | "chords" | "mel";
 

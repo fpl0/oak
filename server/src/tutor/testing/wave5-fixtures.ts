@@ -132,8 +132,6 @@ export const BASS_LINE_STEP: StepSource = {
   answerKind: null,
 };
 
-export const W5_STEPS = [FORM_STEP, GRID_STEP, SCALE_STEP, MINOR_DICTATION_STEP, BASS_LINE_STEP] as const;
-
 /** What the learner has typed on each step: a wrong answer, so there is something to hint about. */
 export const W5_LEARNER: Record<string, string> = {
   [FORM_STEP.id]: "My answer: verse verse chorus chorus bridge chorus",

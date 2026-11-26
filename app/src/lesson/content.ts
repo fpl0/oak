@@ -100,11 +100,6 @@ async function devFixture(id: string): Promise<LoadedLesson | null> {
   };
 }
 
-/** Whether an authored lesson file exists for `id` (cheap: no module is loaded). */
-export function hasLessonFile(id: string): boolean {
-  return lessonFiles.has(id);
-}
-
 export async function loadLesson(id: string): Promise<LoadedLesson | null> {
   const load = lessonFiles.get(id);
   if (!load) return devFixture(id);

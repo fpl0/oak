@@ -5,21 +5,15 @@
 // on; otherwise once the answer is checked, so a step that asks the learner to find the shape is not answered by
 // the label. Reserved height: the line never moves what is under it.
 
-import type { VoicingShape } from "@oak/content-kit";
 import { clsx } from "clsx";
 import { useAnswerEnv } from "../env.tsx";
-import { VOICING_SHAPE_TEXT, voicingReadout } from "../jazz.ts";
+import { voicingReadout } from "../jazz.ts";
 import type { AnswerFeedback } from "../types.ts";
 
 /** Whether the readout shows now: live with the lens, else after a check. */
 export function voicingLive(lens: boolean | undefined, feedback: AnswerFeedback): boolean {
   return lens === true || (feedback.state !== "idle" && feedback.state !== "pending");
 }
-
-const shapeList = (shape: VoicingShape | readonly VoicingShape[] | undefined): string =>
-  shape === undefined
-    ? ""
-    : (typeof shape === "string" ? [shape] : [...shape]).map((s) => VOICING_SHAPE_TEXT[s].name).join(" or ");
 
 /** One chord's readout line (keyboard: the keys held; staff: one written chord). */
 export function VoicingLine({
@@ -57,13 +51,4 @@ export function VoicingLine({
       ) : null}
     </p>
   );
-}
-
-/** What the step asks for, in words, for the host's prompt or the reveal: "a shell voicing of Dm7". */
-export function voicingAsk(
-  symbol: string,
-  shape: VoicingShape | readonly VoicingShape[] | undefined,
-): string {
-  const list = shapeList(shape);
-  return list ? `${list} of ${symbol}` : symbol;
 }

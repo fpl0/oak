@@ -29,7 +29,7 @@ import { RuleLabel } from "./Checklist.tsx";
 import { exportErrorText, pieceLength, renderableCode } from "./export.ts";
 import { mixParts, partLabel } from "./tracks.ts";
 import type { PieceForm } from "./wave5.ts";
-import { barsWord, type FoundItem } from "./wave6.ts";
+import type { FoundItem } from "./wave6.ts";
 
 /** A card's frame: a heading, a body; folded to one line when the learner wants the room. */
 function CardFrame({
@@ -688,6 +688,3 @@ export function MixCard({
     </CardFrame>
   );
 }
-
-/** "bars 17–24" in a sentence. */
-export const barsPhrase = (from: number, to: number) => barsWord(from, to);

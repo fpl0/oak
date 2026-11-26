@@ -2,18 +2,10 @@
 // and the daily "Read it" family (two bars on the staff, the learner writes the code).
 import type { Answer, Degree, KeySpec, ScaleMode } from "@oak/content-kit";
 import { buildPiece } from "../build.ts";
-import {
-  chordCode,
-  degreeOfMidi,
-  MODE_STEPS,
-  scaleArg,
-  spellMidi,
-  stepToMidi,
-  tonicMidi,
-} from "../kernel.ts";
+import { chordCode, degreeOfMidi, MODE_STEPS, spellMidi, stepToMidi, tonicMidi } from "../kernel.ts";
 import { composeTune, melodyBarNode, type Tune } from "../ladder.ts";
 import { closeVoices, type Voiced } from "../music.ts";
-import { atom, line, type Node, rest, seq } from "../pat.ts";
+import { atom, type Node, rest, seq } from "../pat.ts";
 import type { Rng } from "../types.ts";
 import {
   cueOf,
@@ -474,4 +466,3 @@ function keySymbols(key: KeySpec): string[] {
     chordCode(spellMidi(tonicMidi(key.tonic, 4) + (MODE_STEPS.major[c.degree] as number), key).pc, c.quality),
   );
 }
-export const _melody = { scaleArg, line };

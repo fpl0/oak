@@ -101,8 +101,6 @@ export function ringPoint(
 
 // --- key signatures as written ---------------------------------------------------------------------
 
-export type SigAccidental = (typeof SHARP_ORDER)[number] | (typeof FLAT_ORDER)[number];
-
 /** The accidentals of a value ("F# C#"), in the order placed; unreadable tokens are dropped. */
 export function parseSignatureValue(value: string): string[] {
   return value

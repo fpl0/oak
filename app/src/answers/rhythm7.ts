@@ -4,7 +4,7 @@
 // tap rule), and what the "set the swing" and "set the lay-back" sliders play and say (the ratio a swing amount
 // gives; the milliseconds a `.late()` is at the piece's tempo). Pure: tested with `bun test` (rhythm7.test.ts).
 import type { LearnerProfile, MeterId, TapTolerance } from "@oak/content-kit";
-import { lateCycles, lateMs, METER_GROUPINGS, swingRatio } from "@oak/content-kit";
+import { lateCycles, lateMs, swingRatio } from "@oak/content-kit";
 import { claveSteps, euclid, METERS, onsetsOf } from "@oak/theory";
 import { offsetWords, type TapReport, tapReport } from "./tap.ts";
 import type { AnswerFeedback, PartMark } from "./types.ts";
@@ -16,11 +16,6 @@ export function groupingUnits(meter: MeterId): { units: number; word: "eighth" |
   const m = METERS[meter];
   if (!m) return { units: 8, word: "eighth" };
   return m.den === 8 ? { units: m.num, word: "eighth" } : { units: m.unitsPerBar, word: "quarter" };
-}
-
-/** The groupings this meter may declare (contracts §6.9), or none for a meter without them. */
-export function legalGroupings(meter: MeterId): readonly (readonly number[])[] {
-  return METER_GROUPINGS[meter] ?? [];
 }
 
 export const sumOf = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
@@ -165,8 +160,6 @@ export function euclidSpoken(e: EuclidNumbers): string {
 }
 
 // --- clave ----------------------------------------------------------------------------------------------------
-
-export type ClaveId = "son 3-2" | "son 2-3" | "rumba 3-2" | "rumba 2-3";
 
 /** "son 3-2" → its type and direction, or null for another id. */
 export function claveParts(id: string): { type: "son" | "rumba"; direction: "3-2" | "2-3" } | null {

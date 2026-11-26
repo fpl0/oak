@@ -10,13 +10,13 @@
 //  - `feedback` is shown, not computed: per-part marks come from the GradeResult the host already has, at the
 //    rung the host allows (contracts §10.5). A widget never reveals anything the feedback does not carry.
 //  - `disabled` while a check is pending or once the step is passed; the value stays visible.
-//  - Keys (ux §7.10): see `ANSWER_KEYS`. A widget only handles keys while focus is inside it, and never
+//  - Keys (ux §7.10): `Enter` submits; `1`–`9` pick the n-th choice or degree (`0` clears number fields only);
+//    the `A W S E D F T G Y H U J K` row plays C to C'; `Backspace` clears the last filled slot; the arrows move a
+//    focused block or slot. A widget only handles keys while focus is inside it, and never
 //    `Space` (play/stop belongs to the workbench) unless it is a tap pad, which says so with
 //    `data-keyscope="tap"`.
 import type {
-  Answer,
   AnswerUi,
-  AttemptResponse,
   BlankSpec,
   ChordQuality,
   CodeRange,
@@ -177,7 +177,6 @@ export type AnswerFeedback =
   | { state: "wrong"; marks?: PartMark[]; message?: Md }
   /** Rung 4 or a passed review: the correct answer is shown next to the learner's. */
   | { state: "revealed"; correct: AnswerValue; marks?: PartMark[] };
-export type AnswerFeedbackState = AnswerFeedback["state"];
 
 export interface AnswerWidgetProps<K extends AnswerKind = AnswerKind> {
   spec: AnswerSpecOf<K>;
@@ -229,21 +228,6 @@ export type AnswerWidget<K extends AnswerKind = AnswerKind> = ComponentType<Answ
  */
 export type AnswerWidgetFor = <K extends AnswerKind>(spec: AnswerSpecOf<K>) => AnswerWidget<K> | null;
 
-/** Keys a widget handles while focus is inside it (ux §7.10, Drills and Lesson rows). */
-export const ANSWER_KEYS = {
-  submit: "Enter",
-  /** `1`–`9` pick the n-th choice or degree; `0` clears in number fields only. */
-  pick: ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
-  /** Chromatic keyboard row (C to C'). */
-  chromatic: ["A", "W", "S", "E", "D", "F", "T", "G", "Y", "H", "U", "J", "K"],
-  /** Remove the last filled slot. */
-  clear: "Backspace",
-  /** Move a focused block or slot. */
-  move: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"],
-  /** Tap pads only (`data-keyscope="tap"`). */
-  tap: ["Space", "F", "J"],
-} as const;
-
 /** Kinds whose value is complete after one pick, so a drill may submit on pick (lessons never do). */
 export const AUTO_SUBMIT_KINDS: readonly AnswerKind[] = [
   "choice",
@@ -251,8 +235,3 @@ export const AUTO_SUBMIT_KINDS: readonly AnswerKind[] = [
   "quality-pad",
   "same-different",
 ];
-
-/** What `responseOf` produces: the wire shape stored with an attempt (`StepAttemptCreate.response`). */
-export type WidgetResponse = AttemptResponse;
-/** The answer part a grader `Answer` holds, for kinds graded by `gradeAnswer`. */
-export type WidgetAnswer = Answer;
