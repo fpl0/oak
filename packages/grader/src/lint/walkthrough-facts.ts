@@ -1,5 +1,5 @@
-import { callSites, child, declaredNames, parseProgram, walk } from "./ast.ts";
-import { toolsUsed } from "./oak.ts";
+import { callSites, chainOf, child, declaredNames, parseProgram, walk } from "./ast.ts";
+import { knownStrudelNames, toolsUsed } from "./oak.ts";
 import { STRICT_SAFE_GLOBALS } from "./safety.ts";
 import type { ToolIndex } from "./toolbox.ts";
 
@@ -29,17 +29,29 @@ export function stepFacts(
     return undefined;
   });
   const helpers = new Set(helperNames);
+  const strudelNames = knownStrudelNames();
   const uncatalogued = new Set<string>();
   const calls = callSites(parsed.ast).sort((a, b) => a.nameNode.start - b.nameNode.start);
   for (const site of calls) {
     const { name } = site;
+    // As in lintOak, these calls are catalogued by argument rather than an fn: key.
+    if (name === "dict" || name === "mode") continue;
     if (toolbox.lookup(`fn:${name}`) || declared.has(name) || helpers.has(name)) continue;
     if (!site.isMethod && BUILTIN_GLOBALS.has(name)) continue;
-    if (
-      site.isMethod &&
-      (BUILTIN_METHODS.has(name) || (site.objectName !== null && BUILTIN_GLOBALS.has(site.objectName)))
-    )
-      continue;
+    if (site.isMethod && site.objectName !== null && BUILTIN_GLOBALS.has(site.objectName)) continue;
+    if (site.isMethod && BUILTIN_METHODS.has(name)) {
+      if (!strudelNames.has(name)) continue;
+      // A prototype namesake alone cannot hide a Strudel method. Literal/builtin chains
+      // still count as JS, including [1, 2].filter(...).join(...) and Array.from(...).join(...).
+      const { base, rootIsCall, links } = chainOf(site.call);
+      if (
+        base?.type === "ArrayExpression" ||
+        (base?.type === "Literal" && (typeof base.value === "string" || typeof base.value === "number")) ||
+        (base?.type === "Identifier" && BUILTIN_GLOBALS.has(base.name as string)) ||
+        (rootIsCall && ["Array", "String", "Number"].includes(links[0]?.name ?? ""))
+      )
+        continue;
+    }
     uncatalogued.add(name);
   }
 

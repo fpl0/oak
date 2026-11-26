@@ -54,6 +54,35 @@ describe("walkthrough step facts", () => {
     expect(stepFacts(text, tb, []).uncatalogued).toEqual(["pianoroll"]);
   });
 
+  test("dict and mode use lint's argument-based catalogue matching", () => {
+    for (const dictionary of ["ireal", "triads"]) {
+      const text = `chord("<C Am>").dict("${dictionary}").mode("below").voicing()`;
+      const facts = stepFacts(text, tb, []);
+      expect(lintOak(text, ctx, toolbox).diagnostics.filter((d) => d.id === "code.uncatalogued")).toEqual([]);
+      expect(facts.uncatalogued).toEqual([]);
+      expect(facts.toolsUsed).toContain("tb.mode.below");
+      if (dictionary === "triads") expect(facts.toolsUsed).toContain("tb.dict.triads");
+    }
+  });
+
+  for (const name of ["every", "filter", "sub", "join", "constructor"]) {
+    test(`Strudel .${name} is uncatalogued despite its JavaScript prototype namesake`, () => {
+      const text = `const f = x => x; note("c4").${name}(2, f)`;
+      expect(knownStrudelNames().has(name)).toBe(true);
+      expect(lintOak(text, ctx, toolbox).diagnostics).toContainEqual(
+        expect.objectContaining({ id: "code.uncatalogued", params: expect.objectContaining({ name }) }),
+      );
+      expect(stepFacts(text, tb, []).uncatalogued).toEqual([name]);
+      expect(stepFacts(text, tb, [name]).uncatalogued).toEqual([]);
+    });
+  }
+
+  test("JavaScript literal and builtin receivers still exclude colliding method names", () => {
+    const text =
+      '[1, 2].every(x => x); [1, 2].filter(x => x).join(" "); "c4".sub(); Array.from([1]).join(" ")';
+    expect(stepFacts(text, tb, []).uncatalogued).toEqual([]);
+  });
+
   test("bare and method calls are de-duplicated in first-occurrence source order", () => {
     expect(stepFacts("zeta(alpha()).beta().zeta(); alpha(); gamma()", tb, []).uncatalogued).toEqual([
       "zeta",
