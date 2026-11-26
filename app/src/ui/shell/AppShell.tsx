@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { CaptureButton, CaptureHost } from "../../capture/CaptureButton.tsx";
+import { FeltOffButton } from "../../feedback/FeltOffButton.tsx";
+import { FeltOffDialog } from "../../feedback/FeltOffDialog.tsx";
 import { useContent } from "../../lib/content.ts";
 import { NAV_ITEMS, type NavId, noteReturnTarget, returnTarget } from "../../lib/nav.ts";
 import { useCourseProgress, useDue } from "../../lib/queries.ts";
@@ -136,6 +138,7 @@ function TopBar() {
         <MicLiveDot />
         <AudioStatus />
         <CaptureButton />
+        <FeltOffButton />
         <IconButton
           label="Command palette"
           shortcut="⌘K"
@@ -192,6 +195,7 @@ function FocusBar() {
       <MicLiveDot />
       <AudioStatus />
       <CaptureButton />
+      <FeltOffButton />
       <TutorToggle />
     </header>
   );
@@ -236,6 +240,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <GlobalKeys />
       <TrackCommands />
       <CaptureHost />
+      <FeltOffDialog />
       <Toaster />
     </div>
   );
