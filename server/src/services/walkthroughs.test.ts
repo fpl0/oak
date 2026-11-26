@@ -232,6 +232,43 @@ describe("walkthrough progress", () => {
     expect(h.server.deps.db.query("SELECT count(*) AS n FROM sketches").get()).toEqual({ n: 1 });
   });
 
+  test("deleting a walkthrough sketch resets progress and allows a fresh start", async () => {
+    const first = await start();
+    expect(first.status).toBe(200);
+    expect((await h.req("PUT", `${base}/step`, { step: 2 })).status).toBe(200);
+
+    h.server.deps.services.library.deleteSketch(first.body.sketchId);
+
+    expect((await status()).progress).toBeNull();
+    expect(h.server.deps.repos.sketches.get(first.body.sketchId)).toBeNull();
+    const restarted = await start();
+    expect(restarted.status).toBe(200);
+    expect(restarted.body.sketchId).not.toBe(first.body.sketchId);
+    expect((await status()).progress).toEqual({
+      sketchId: restarted.body.sketchId,
+      step: 1,
+      finishedAt: null,
+    });
+  });
+
+  test("deleting a walkthrough track removes only its link and preserves progress and sketch", async () => {
+    const { walkthroughs, library } = h.server.deps.services;
+    const { sketchId } = walkthroughs.start("wt.sample");
+    walkthroughs.finish("wt.sample");
+    const { trackId } = walkthroughs.release("wt.sample");
+    const before = await status();
+    expect(before.trackId).toBe(trackId);
+
+    library.deleteTrack(trackId);
+
+    const after = await status();
+    expect(after.trackId).toBeNull();
+    expect(after.progress).toEqual(before.progress);
+    expect(library.sketch(sketchId).id).toBe(sketchId);
+    expect(h.server.deps.repos.album.track(trackId)).toBeNull();
+    expect(h.server.deps.db.query("SELECT * FROM walkthrough_tracks").all()).toEqual([]);
+  });
+
   test("start rolls back the sketch when progress insertion fails", async () => {
     h.server.deps.db.run(
       "CREATE TRIGGER fail_progress BEFORE INSERT ON walkthrough_progress BEGIN SELECT RAISE(ABORT, 'test failure'); END",
