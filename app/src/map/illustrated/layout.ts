@@ -275,23 +275,29 @@ export function layoutIllustratedOak(
     const anchor = OAK_ANCHORS[unit];
     if (!anchor) throw new Error(`The Oak needs an authored anchor for walkthrough ${id}`);
     if (!groups.has(unit)) return [];
-    for (const distance of [60, 84, 108, 132])
-      for (const side of [-1, 1])
-        for (const offset of [0, -48, 48, -96, 96]) {
-          const x = round(anchor.start[0] + offset);
-          const y = round(anchor.start[1] + side * distance);
-          const box = { x: x - 24, y: y - 24, w: 48, h: 48 };
-          if (
-            box.x < 24 ||
-            box.y < 24 ||
-            box.x + box.w > 1576 ||
-            box.y + box.h > 976 ||
-            occupied.some((other) => overlaps(box, other))
-          )
-            continue;
-          occupied.push(box);
-          return [{ id, x, y }];
-        }
+    // The near ring first, as before; then a wider ring along the limb, for crowded tips (A2's sound limb runs into
+    // the top edge). Appended, so every walkthrough that found room in the near ring keeps its place.
+    for (const offsets of [
+      [0, -48, 48, -96, 96],
+      [-144, 144, -192, 192, -240, 240, -288, 288],
+    ])
+      for (const distance of [60, 84, 108, 132])
+        for (const side of [-1, 1])
+          for (const offset of offsets) {
+            const x = round(anchor.start[0] + offset);
+            const y = round(anchor.start[1] + side * distance);
+            const box = { x: x - 24, y: y - 24, w: 48, h: 48 };
+            if (
+              box.x < 24 ||
+              box.y < 24 ||
+              box.x + box.w > 1576 ||
+              box.y + box.h > 976 ||
+              occupied.some((other) => overlaps(box, other))
+            )
+              continue;
+            occupied.push(box);
+            return [{ id, x, y }];
+          }
     throw new Error(`The Oak needs room for walkthrough ${id}`);
   });
   return {
