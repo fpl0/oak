@@ -4,6 +4,7 @@ import { stepFacts } from "@oak/grader";
 import { toolbox } from "../../../../content/toolbox.ts";
 import { SAMPLE_WALKTHROUGH } from "../../../../content/walkthroughs/_sample/def.ts";
 import { SAMPLE_STEP_FILES } from "../../../../content/walkthroughs/_sample/fixture.ts";
+import { transpile } from "../runtime/strudel.ts";
 import { knownStrudelNames, lintOak, toolsUsed } from "./oak.ts";
 import { indexToolbox } from "./toolbox.ts";
 
@@ -78,8 +79,81 @@ describe("walkthrough step facts", () => {
   }
 
   test("JavaScript literal and builtin receivers still exclude colliding method names", () => {
+    const text = `[1, 2].every(x => x); [1, 2].filter(x => x).join(' '); 'c4'.sub(); Array.from([1]).join(' ')`;
+    expect(transpile("'c4'.sub()").output).toBe("return 'c4'.sub();");
+    expect(stepFacts(text, tb, []).uncatalogued).toEqual([]);
+  });
+
+  for (const quote of ['"', "`"]) {
+    for (const [pattern, name, args] of [
+      ["c e", "every", "2, x => x"],
+      ["<0 2>", "sub", "1"],
+    ]) {
+      test(`${quote}-quoted pattern .${name} stays uncatalogued like a note pattern`, () => {
+        const text = `${quote}${pattern}${quote}.${name}(${args})`;
+        expect(transpile(text).output).toContain(`m('${pattern}', 0).${name}(`);
+        expect(lintOak(text, ctx, toolbox).diagnostics).toContainEqual(
+          expect.objectContaining({ id: "code.uncatalogued", params: expect.objectContaining({ name }) }),
+        );
+        expect(stepFacts(text, tb, []).uncatalogued).toEqual([name]);
+        expect(stepFacts(`note("${pattern}").${name}(${args})`, tb, []).uncatalogued).toEqual([name]);
+      });
+    }
+  }
+
+  test("a JS prototype method on a double-quoted pattern still needs an explanation", () => {
+    expect(transpile('"c4".trim()').output).toContain("m('c4', 0).trim()");
+    expect(stepFacts('"c4".trim()', tb, []).uncatalogued).toEqual(["trim"]);
+  });
+
+  test("mini-off and mini-on comments follow the installed transpiler's string exception", () => {
     const text =
-      '[1, 2].every(x => x); [1, 2].filter(x => x).join(" "); "c4".sub(); Array.from([1]).join(" ")';
+      '/* mini-off */ "c4".sub(); /* mini-off */ `c4`.sub(); /* mini-on */ "d4".sub(); /* mini-on */ "c e".every(2, x => x)';
+    const output = transpile(text).output;
+    expect(output).toContain("'c4'.sub()");
+    expect(output).toContain("`c4`.sub()");
+    expect(output).toContain("'d4'.sub()");
+    expect(output).toContain("m('c e',");
+    expect(stepFacts(text, tb, []).uncatalogued).toEqual(["every"]);
+    expect(stepFacts('/* mini-off */ "c4".sub()', tb, []).uncatalogued).toEqual([]);
+    expect(stepFacts('"mini-off".sub(1)', tb, []).uncatalogued).toEqual(["sub"]);
+  });
+
+  test("bare Strudel calls remain uncatalogued after evalScope populates globals before facts import", () => {
+    const script = `
+      import assert from 'node:assert/strict';
+      const core = await import('@strudel/core');
+      await core.evalScope(core);
+      assert.equal(typeof core.palindrome, 'function');
+      assert.equal(globalThis.palindrome, core.palindrome);
+      const { stepFacts, lintOak } = await import('@oak/grader');
+      const { indexToolbox } = await import('./packages/grader/src/lint/toolbox.ts');
+      const { toolbox } = await import('./content/toolbox.ts');
+      const code = 'palindrome(note("c4"))';
+      const ctx = { profile: 'content', meter: '4/4', key: null, allowPreview: false,
+        unlocked: new Set(toolbox.map(entry => entry.id)) };
+      assert(lintOak(code, ctx, toolbox).diagnostics.some(d =>
+        d.id === 'code.uncatalogued' && d.params.name === 'palindrome'));
+      assert.deepEqual(stepFacts(code, indexToolbox(toolbox), []).uncatalogued, ['palindrome']);
+      console.log('PASS: bare palindrome survives evalScope');
+    `;
+    const result = Bun.spawnSync([process.execPath, "-e", script], {
+      cwd: new URL("../../../../", import.meta.url).pathname,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect({
+      exitCode: result.exitCode,
+      output: new TextDecoder().decode(result.stdout) + new TextDecoder().decode(result.stderr),
+    }).toEqual({
+      exitCode: 0,
+      output: expect.stringContaining("PASS: bare palindrome survives evalScope"),
+    });
+  });
+
+  test("fixed JavaScript builtin globals are excluded from bare calls", () => {
+    const text =
+      "parseInt('1'); parseFloat('1.5'); isNaN(0); isFinite(1); String(1); Number('1'); Object(); setTimeout(() => 1, 0); console.log('ok')";
     expect(stepFacts(text, tb, []).uncatalogued).toEqual([]);
   });
 
@@ -103,7 +177,7 @@ describe("walkthrough step facts", () => {
       const named = function recur() { recur(); };
       apply(local, {nested: other}, [local]); local(); other(); named();
       Math.round(1.5); JSON.stringify([]); Array.from([1]); parseInt("1");
-      [1, 2].map(x => x).join(" "); "c4".trim(); (1).toFixed(2);
+      [1, 2].map(x => x).join(' '); 'c4'.trim(); (1).toFixed(2);
     `;
     expect(stepFacts(text, tb, []).uncatalogued).toEqual([]);
   });
