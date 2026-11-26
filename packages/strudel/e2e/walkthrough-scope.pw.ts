@@ -1,7 +1,8 @@
 // The walkthrough scope in a real page (spec docs/superpowers/specs/2026-11-26-walkthroughs-design.md §5.4): Oak's own
 // playback is identical before entering a walkthrough and after leaving it. Oak's U01 unit song (four bars of its verse)
 // is rendered offline before entering, inside and after leaving one OfflineAudioContext (walkthrough-scope-page.ts);
-// the helper sets a gain curve and a default, registers a method and puts a name on `window`, and the scope loads a
+// the helper sets a gain curve, a default and the tempo (the song's repl is the scope's tempo control), registers a
+// method, puts a name on `window` and labels a silent line with `$:`, and the scope loads a
 // one-sound sample map served at the walkthrough's files route. Before and after must agree within 0.1 dB RMS; inside
 // must sound different (her settings apply), or the check proves nothing.
 //
@@ -25,8 +26,12 @@ const SPEC: WalkthroughScopeSpec = {
     "window.foo = 1;",
     "midi('IAC Driver');",
     "audioin();",
+    // What strudel.cc's REPL gives a prebake: a top-level tempo, a labelled line; a stub written as the call.
+    "samples('http://localhost:5432');",
+    "setCpm(140 / 4);",
+    '$: s("white").clip(0).gain(0);',
   ].join("\n"),
-  helperStubs: ["midi", "audioin"],
+  helperStubs: ["midi", "audioin", "samples('http://localhost:5432')"],
 };
 
 /** A 10 ms 440 Hz mono WAV (16-bit PCM): the pack's one sound. */
@@ -114,4 +119,8 @@ test("Oak's U01 song renders the same before entering a walkthrough's scope and 
   expect(result.fingerprintAfter).toBe(result.fingerprintBefore);
   expect(Number.isFinite(before)).toBe(true);
   expect(Math.abs(after - before)).toBeLessThanOrEqual(0.1);
+  // Her tempo inside; the song's own tempo back after leaving.
+  expect(result.tempo.inside).toBeCloseTo(140 / 4 / 60, 9);
+  expect(result.tempo.after).toBe(result.tempo.before);
+  expect(result.tempo.before).not.toBeCloseTo(result.tempo.inside, 3);
 });

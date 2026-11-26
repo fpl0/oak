@@ -18,6 +18,14 @@
 //   own property names at entry, and the descriptors the helper itself changed (read right before and after it runs).
 //   Leaving deletes every name added since entry and puts back what the helper changed. A value changed later by someone else (the repl re-injects
 //   `.p`, `cpm`, `setcps` on every evaluation) is left alone: restoring it would bring back a stale repl's closure.
+// - what strudel.cc's REPL gives a prebake script and step code that Oak's realms lack (Task 14):
+//   - the tempo calls (`setCpm`/`setcpm`/`setCps`/`setcps`) the helper makes at its top level, bound to the scope's
+//     tempo: it is recorded (`walkthroughCps()`) and set on the tempo control a host registered
+//     (`setWalkthroughTempo`, the render frame's own scheduler). Leaving sets the control back to its tempo at entry;
+//   - `$:` lines in the helper (`.p('$')`): while the helper runs, `.p` is a stand-in that returns the line, as
+//     strudel.cc's next evaluation hushes whatever its prebake labelled;
+//   - `slider(...)` (the transpiler writes `sliderWithID`) as its initial value, when nothing else provides one. It
+//     is a name added inside the scope, so leaving takes it away.
 import * as core from "@strudel/core";
 import { transpiler } from "@strudel/transpiler";
 import * as webaudio from "@strudel/webaudio";
@@ -81,6 +89,43 @@ let active: Leave | null = null;
  * would stay in Oak (review I1).
  */
 let entering: Promise<unknown> = Promise.resolve();
+
+/**
+ * The name a helper stub binds: `midi` for `midi`, `midi(...)` or `samples('http://localhost:5432')` (a def's
+ * `helper.stubs[].call` as written, or the bare name).
+ */
+export function helperStubName(call: string): string {
+  const name = /^\s*([A-Za-z_$][\w$]*)/.exec(call)?.[1];
+  if (!name) throw new Error(`A helper stub must start with the name it binds: "${call}"`);
+  return name;
+}
+const stubNames = (stubs: readonly string[]): string[] => [...new Set(stubs.map(helperStubName))];
+
+/** A scheduler's tempo, in cycles per second: what the helper's `setCpm(140 / 4)` sets inside a scope. */
+export interface WalkthroughTempo {
+  get(): number;
+  set(cps: number): void;
+}
+let tempoControl: WalkthroughTempo | null = null;
+/**
+ * A host hands the scheduler the helper's tempo calls drive (a render frame: its repl). Registered before entering;
+ * the scope reads it at entry and sets it back on leaving.
+ */
+export function setWalkthroughTempo(control: WalkthroughTempo | null): void {
+  tempoControl = control;
+}
+/** The tempo the active scope's helper set (cycles per second), or null: none set, or no scope. */
+let scopeCps: number | null = null;
+export const walkthroughCps = (): number | null => scopeCps;
+
+/** repl.mjs `unpure`: `setCpm(pure(140))` and `setCpm(140)` alike. */
+const unpure = (value: unknown): unknown =>
+  typeof value === "object" && value !== null && "_Pattern" in value
+    ? (value as { __pure?: unknown }).__pure
+    : value;
+
+/** `slider(v, …)` as its initial value: the transpiler writes `sliderWithID("slider_<at>", v, min, max, step)`. */
+const initialSlider = (_id: string, value: unknown) => core.pure(value);
 
 /** The one place a walkthrough's file URL is built: the path as one `encodeURIComponent` segment. */
 export function walkthroughFileUrl(publicRoot: string, path: string): string {
@@ -170,8 +215,9 @@ export function walkthroughPrelude(spec: WalkthroughScopeSpec): string {
     (m) => `samples(${quote(walkthroughFileUrl(spec.publicRoot, m.json))}, ${quote(spec.publicRoot)});`,
   );
   if (spec.helperSource !== null) {
-    const stubs = spec.helperStubs.join(", ");
-    const noops = spec.helperStubs.map(() => "() => silence").join(", ");
+    const names = stubNames(spec.helperStubs);
+    const stubs = names.join(", ");
+    const noops = names.map(() => "() => silence").join(", ");
     lines.push(`await (async (${stubs}) => {\n${spec.helperSource}\n})(${noops});`);
   }
   return `${lines.join("\n")}\n`;
@@ -187,7 +233,22 @@ async function runHelper(source: string, bindings: Record<string, unknown>): Pro
   const names = Object.keys(bindings);
   const body = `"use strict";return (async ()=>{${output}})()`;
   const run = new Function(...names, body) as (...args: unknown[]) => Promise<unknown>;
-  await run(...names.map((n) => bindings[n]));
+  // `$: …` is `….p('$')`. On strudel.cc the next evaluation hushes what a prebake labelled, so here the line is
+  // evaluated and dropped; whatever `.p` was before (a repl's, or none) is put back after.
+  const proto = core.Pattern.prototype as Record<string, unknown>;
+  const pBefore = Object.getOwnPropertyDescriptor(proto, "p");
+  const standIn = function (this: unknown) {
+    return this;
+  };
+  Object.defineProperty(proto, "p", { value: standIn, writable: true, configurable: true });
+  try {
+    await run(...names.map((n) => bindings[n]));
+  } finally {
+    if (Object.getOwnPropertyDescriptor(proto, "p")?.value === standIn) {
+      if (pBefore) Object.defineProperty(proto, "p", pBefore);
+      else delete proto.p;
+    }
+  }
 }
 
 /**
@@ -213,6 +274,8 @@ async function enterNow(spec: WalkthroughScopeSpec): Promise<Leave> {
     );
   const entryCurve: Curve = identity;
   const sounds = { ...soundMap.get() };
+  const tempo = tempoControl;
+  const entryCps = tempo ? tempo.get() : null;
   const defaultKeys = new Set<string>([...DEFAULT_KEYS, ...touchedDefaults]);
   const defaults = readDefaults(defaultKeys);
   const entry = targets().map(descriptors);
@@ -226,6 +289,8 @@ async function enterNow(spec: WalkthroughScopeSpec): Promise<Leave> {
     left = true;
     if (active === leave) active = null;
     soundMap.set(sounds);
+    scopeCps = null;
+    if (tempo && entryCps !== null && tempo.get() !== entryCps) tempo.set(entryCps);
     webaudio.setGainCurve(entryCurve);
     webaudio.resetDefaults();
     webaudio.resetDefaultValues();
@@ -264,11 +329,31 @@ async function enterNow(spec: WalkthroughScopeSpec): Promise<Leave> {
       });
     }
 
+    // --- what the REPL gives step code: sliders --------------------------------------------------------------------
+    const g = globalThis as Record<string, unknown>;
+    if (typeof g.sliderWithID !== "function") {
+      g.sliderWithID = initialSlider;
+      (core.strudelScope as Record<string, unknown>).sliderWithID = initialSlider;
+    }
+
     // --- the helper ---------------------------------------------------------------------------------------------
     if (spec.helperSource !== null) {
       const noop = () => core.silence;
+      const setTempo = (cps: number) => {
+        if (Number.isFinite(cps) && cps > 0) {
+          scopeCps = cps;
+          tempo?.set(cps);
+        }
+        return core.silence;
+      };
+      const setCps = (value: unknown) => setTempo(Number(unpure(value)));
+      const setCpm = (value: unknown) => setTempo(Number(unpure(value)) / 60);
       const bindings: Record<string, unknown> = {
         window: globalThis,
+        setCps,
+        setcps: setCps,
+        setCpm,
+        setcpm: setCpm,
         setGainCurve: (fn: Curve) => webaudio.setGainCurve(fn),
         setDefault: (key: string, value: unknown) => {
           touchedDefaults.add(key);
@@ -294,7 +379,7 @@ async function enterNow(spec: WalkthroughScopeSpec): Promise<Leave> {
           return webaudio.samples(map, base, options);
         },
       };
-      for (const name of spec.helperStubs) bindings[name] = noop;
+      for (const name of stubNames(spec.helperStubs)) bindings[name] = noop;
       beforeHelper = targets().map(descriptors);
       await runHelper(spec.helperSource, bindings);
       // What the helper itself changed among the names that existed at entry: put back on leaving.

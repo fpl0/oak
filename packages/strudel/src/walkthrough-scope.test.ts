@@ -11,9 +11,12 @@ import * as webaudio from "@strudel/webaudio";
 import { assertLocal, mapSamplePaths } from "./pack.ts";
 import {
   enterWalkthroughScope,
+  helperStubName,
   scopeFingerprint,
+  setWalkthroughTempo,
   storedSamplePath,
   type WalkthroughScopeSpec,
+  walkthroughCps,
   walkthroughFileUrl,
   walkthroughPrelude,
 } from "./walkthrough-scope.ts";
@@ -171,6 +174,69 @@ describe("enterWalkthroughScope", () => {
     expect(proto.o).toBe(oakO);
     expect(webaudio.applyGainCurve(0.5)).toBe(0.5);
     expect(scopeFingerprint()).toBe(before);
+  });
+
+  test("what strudel.cc's REPL gives a prebake: her tempo, a `$:` line, stubs written as calls; leaving restores the tempo", async () => {
+    // Oak-written, shaped like a creator's prebake: a top-level tempo, a silent labelled line, a call to her own
+    // sample server and a MIDI call, both stubbed as the def writes them (`helper.stubs[].call`).
+    const helper = `samples('http://localhost:5432')
+setCpm(140 / 4)
+register('wtlevel', (x, pat) => pat.gain(x))
+midi('IAC Driver')
+$: s("white").clip(0).gain(0)
+`;
+    let cps = 0.5;
+    setWalkthroughTempo({ get: () => cps, set: (v) => (cps = v) });
+    const proto = core.Pattern.prototype as Record<string, unknown>;
+    try {
+      for (const pBefore of [
+        undefined,
+        function replP(this: unknown) {
+          return this;
+        },
+      ]) {
+        if (pBefore) proto.p = pBefore;
+        else delete proto.p;
+        const before = scopeFingerprint();
+        const leave = await enterWalkthroughScope({
+          ...SPEC,
+          sampleMaps: [],
+          helperSource: helper,
+          helperStubs: ["samples('http://localhost:5432')", "midi(...)"],
+        });
+        expect(cps).toBeCloseTo(140 / 4 / 60, 12);
+        expect(walkthroughCps()).toBeCloseTo(140 / 4 / 60, 12);
+        // Her `.p('$')` was a stand-in while the helper ran; the page's own `.p` (or none) is back.
+        expect(proto.p).toBe(pBefore);
+        // A slider is its initial value inside the scope.
+        const { pattern } = await evaluate('n("0 2").s("sawtooth").wtlevel(slider(0.25, 0, 1))');
+        const values = (pattern as { queryArc(a: number, b: number): { value: { gain: number } }[] })
+          .queryArc(0, 1)
+          .map((h) => h.value.gain);
+        expect(values).toEqual([0.25, 0.25]);
+
+        cps = 0.9; // the step's own setcpm, after the helper's
+        leave();
+        expect(cps).toBe(0.5);
+        expect(walkthroughCps()).toBeNull();
+        expect("sliderWithID" in globalThis).toBe(false);
+        expect(proto.p).toBe(pBefore);
+        expect(scopeFingerprint()).toBe(before);
+      }
+    } finally {
+      setWalkthroughTempo(null);
+      delete proto.p;
+    }
+  });
+
+  test("a stub is named by the call the def writes", () => {
+    expect(helperStubName("midi(...)")).toBe("midi");
+    expect(helperStubName("samples('http://localhost:5432')")).toBe("samples");
+    expect(helperStubName("audioin")).toBe("audioin");
+    expect(() => helperStubName("(x) => x")).toThrow(/name it binds/);
+    expect(walkthroughPrelude({ ...SPEC, helperStubs: ["midi(...)", "midi('x')"] })).toContain(
+      "await (async (midi) => {",
+    );
   });
 
   test("remote URLs are refused: a sample map on another host, and the helper's own samples()", async () => {

@@ -29,6 +29,7 @@ import type { BandSetup } from "../src/types.ts";
 import {
   enterWalkthroughScope,
   scopeFingerprint,
+  setWalkthroughTempo,
   type WalkthroughScopeSpec,
 } from "../src/walkthrough-scope.ts";
 import { SOUNDS_ROOT } from "./pack-root.ts";
@@ -63,6 +64,8 @@ export interface ScopeCheckResult {
     packSound: boolean;
     foo: unknown;
   } | null;
+  /** The song repl's tempo (cps), the scope's tempo control: before entering, inside, after leaving. */
+  tempo: { before: number; inside: number; after: number };
   ms: number;
 }
 
@@ -112,7 +115,7 @@ async function songHaps(wire: SongBandWire, fromBar: number, toBar: number) {
       if (hap.hasOnset()) haps.push(hap);
   haps.sort((a, b) => Number(a.whole?.begin.valueOf()) - Number(b.whole?.begin.valueOf()));
   for (const hap of haps) (hap as unknown as { ensureObjectValue(): void }).ensureObjectValue();
-  return { haps, cps };
+  return { haps, cps, repl };
 }
 
 function rmsDb(buffer: AudioBuffer, from: number, to: number): number {
@@ -138,7 +141,10 @@ async function check(input: ScopeCheckInput): Promise<ScopeCheckResult> {
     if (name) missing.add(name);
   });
   await prebake(SOUNDS_ROOT);
-  const { haps, cps } = await songHaps(input.song, input.fromBar, input.toBar);
+  const { haps, cps, repl } = await songHaps(input.song, input.fromBar, input.toBar);
+  // The song's scheduler is the tempo the helper's `setCpm` drives inside the scope.
+  setWalkthroughTempo({ get: () => repl.scheduler.cps, set: (v) => repl.setCps(v) });
+  const tempo = { before: repl.scheduler.cps, inside: 0, after: 0 };
 
   const rate = input.sampleRate;
   const preroll = prerollFrames(rate);
@@ -188,6 +194,7 @@ async function check(input: ScopeCheckInput): Promise<ScopeCheckResult> {
         fingerprintBefore = scopeFingerprint();
         leave = await enterWalkthroughScope(input.spec);
         fingerprintInside = scopeFingerprint();
+        tempo.inside = repl.scheduler.cps;
         let acidenv = false;
         try {
           const { pattern } = (await core.evaluate('s("x").acidenv(0.5)', transpiler)) as {
@@ -209,6 +216,7 @@ async function check(input: ScopeCheckInput): Promise<ScopeCheckResult> {
         leave();
         leave = () => undefined;
         fingerprintAfter = scopeFingerprint();
+        tempo.after = repl.scheduler.cps;
       }
       if (!hap.context.onSchedule || !hap.context.dominantSchedule)
         await webaudio.webaudioOutput(hap, time, cps);
@@ -247,6 +255,7 @@ async function check(input: ScopeCheckInput): Promise<ScopeCheckResult> {
     fingerprintInside,
     fingerprintAfter,
     inside,
+    tempo,
     ms: Math.round(performance.now() - t0),
   };
 }

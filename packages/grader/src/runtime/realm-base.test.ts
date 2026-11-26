@@ -98,6 +98,23 @@ setGainCurve(x => x ** 2);
     expect("reserved" in globalThis).toBe(false);
   });
 
+  test("a prebake shaped like a creator's: her tempo, a silent `$:` line; step code with labels and a slider", async () => {
+    const prelude = `await (async (samples, midi) => {
+samples('http://localhost:5432')
+setCpm(140 / 4)
+register('acidenv', (x, pat) => pat.lpf(x * 2000).lpq(12));
+$: s("white").clip(0).gain(0)
+})(() => silence, () => silence);
+`;
+    const code = '$: n("0 2").s("sawtooth").acidenv(slider(0.5))\n_$: s("bd*4")\n$: s("hh*2")';
+    const r = await evaluateForGrading(code, opts({ prelude }));
+    if (!r.ok) throw new Error(r.error.message);
+    // Only the step's own lines: her helper's labelled line is not one of them, and the muted line is silent.
+    expect(r.events.map((e) => e.s).sort()).toEqual(["hh", "hh", "sawtooth", "sawtooth"]);
+    expect(r.events.filter((e) => e.s === "sawtooth").every((e) => e.controls?.cutoff === 1000)).toBe(true);
+    await setRealmBase(null);
+  });
+
   test("a prelude that throws fails the request and leaves Oak's realm", async () => {
     const before = Object.keys(core.strudelScope).sort();
     const r = await evaluateForGrading(
