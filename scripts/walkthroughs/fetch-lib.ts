@@ -198,20 +198,23 @@ export async function planFetch(
   validate(def);
   // Check all destinations before any HTTP request.
   for (const file of def.files) await destination(root, file.path);
-  const files = new Map(def.files.map((file) => [file.path, { ...file }]));
+  const declaredFiles = new Map(def.files.map((file) => [file.path, { ...file }]));
+  const files = new Map(declaredFiles);
+  const undeclared = new Set<string>();
   for (const file of def.files) {
     if (!file.source.startsWith("github:")) continue;
     const pack = await resolveGithubSamples(file.source, fetchImpl);
     files.set(file.path, { ...file, source: githubUrl(file.source, RAW_BASE) });
     for (const sample of pack.files) {
       const path = safePath(join(dirname(file.path), sample.path));
-      const declared = files.get(path);
+      const declared = declaredFiles.get(path);
       if (declared && declared.source !== sample.url)
         throw new Error(`Conflicting sample source for path: ${path}`);
-      if (!declared)
-        files.set(path, { path, source: sample.url, bytes: 0, sha256: "", kind: "samples", backup: false });
+      if (!declared) undeclared.add(path);
     }
   }
+  if (undeclared.size)
+    throw new Error(`GitHub sample paths must be declared in def.files:\n${[...undeclared].join("\n")}`);
   const items: FetchItem[] = [];
   for (const file of files.values()) {
     let bytes: number | null = null;
@@ -326,25 +329,28 @@ export async function runFetch(
     item.state = await stateOf(data.file, root);
     if (item.state !== "ok" || review) pending.push({ item, file: data.file, helper, oldPin, review });
   }
-  const oak = pending.filter(({ item }) => item.source.startsWith("oak:"));
-  if (oak.length)
-    throw new Error(
-      oak.map(({ item }) => `${item.path}: made by Oak's test fixture, not downloadable`).join("\n"),
-    );
   if (!pending.length || !(await opts.confirm(pending.map(({ item }) => item)))) return { written: [] };
   const written: string[] = [];
+  const failures: Error[] = [];
+  const recordFailure = (path: string, error: unknown) => {
+    failures.push(
+      new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }),
+    );
+  };
   for (const { item, file, helper, oldPin, review } of pending) {
-    const target = await destination(root, item.path);
-    await mkdir(dirname(target), { recursive: true });
-    const staging = await mkdtemp(join(dirname(target), ".oak-fetch-"));
-    const temporary = join(staging, item.kind === "video" ? "download.mp4" : "download");
+    let staging: string | undefined;
     try {
+      if (item.source.startsWith("oak:")) throw new Error("made by Oak's test fixture, not downloadable");
+      const target = await destination(root, item.path);
+      await mkdir(dirname(target), { recursive: true });
+      staging = await mkdtemp(join(dirname(target), ".oak-fetch-"));
+      const temporary = join(staging, item.kind === "video" ? "download.mp4" : "download");
       if (item.kind === "video") {
         const child = Bun.spawn(
           [opts.ytDlp, "-f", VIDEO_FORMAT, "--merge-output-format", "mp4", "-o", temporary, item.source],
           { stdout: "inherit", stderr: "inherit" },
         );
-        if ((await child.exited) !== 0) throw new Error(`${item.path}: yt-dlp failed`);
+        if ((await child.exited) !== 0) throw new Error("yt-dlp failed");
       } else {
         const response = await responseFrom(item.source, fetchImpl);
         await Bun.write(temporary, response);
@@ -353,9 +359,7 @@ export async function runFetch(
       if (file.sha256 && hash !== file.sha256) {
         if (!helper && item.state === "corrupt")
           await rm(await destination(root, item.path), { force: true });
-        throw new Error(
-          `${item.path}: sha256 mismatch (expected ${file.sha256}, got ${hash}); bad download deleted`,
-        );
+        throw new Error(`sha256 mismatch (expected ${file.sha256}, got ${hash}); bad download deleted`);
       }
       if (!file.sha256) console.log(`${item.path}: sha256 ${hash} (commit this hash in the definition)`);
       if (helper && review) {
@@ -364,6 +368,7 @@ export async function runFetch(
       }
       await destination(root, item.path);
       await rename(temporary, target);
+      written.push(item.path);
       if (helper) {
         const pin = await destination(root, PIN);
         await mkdir(dirname(pin), { recursive: true });
@@ -371,10 +376,22 @@ export async function runFetch(
         await writeFile(temporaryPin, `${helper.commit}\n`);
         await rename(temporaryPin, pin);
       }
-      written.push(item.path);
+    } catch (error) {
+      recordFailure(item.path, error);
     } finally {
-      await rm(staging, { recursive: true, force: true });
+      if (staging) {
+        try {
+          await rm(staging, { recursive: true, force: true });
+        } catch (error) {
+          recordFailure(item.path, error);
+        }
+      }
     }
   }
+  if (failures.length)
+    throw new AggregateError(
+      failures,
+      `Fetch failures:\n${failures.map((error) => error.message).join("\n")}\nWritten: ${written.length} files${written.length ? `\n${written.join("\n")}` : ""}`,
+    );
   return { written };
 }

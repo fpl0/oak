@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { WalkthroughDef, WalkthroughFile } from "@oak/content-kit";
@@ -121,6 +121,42 @@ test("runFetch writes only missing or corrupt items and checks their hashes", as
   }
   expect(await Bun.file(join(root, "bad-hash")).exists()).toBe(false);
   expect(requests.filter((r) => r.startsWith("GET"))).toHaveLength(3);
+});
+
+test("runFetch continues after a bad first item, HTTP and yt-dlp failures, and reports failures with written paths", async () => {
+  await writeFile(ytDlp, "#!/bin/sh\nexit 7\n");
+  const def = definition([
+    file("bad-first", { sha256: hash("wrong bytes") }),
+    file("missing-http", { source: `${origin}/missing` }),
+    file("failed-video.mp4", { kind: "video" }),
+    file("later-missing"),
+    file("later-corrupt"),
+    file("bad-last", { sha256: hash("wrong bytes") }),
+  ]);
+  await local("later-corrupt", "tampered");
+  const items = await planFetch(def, root);
+  const result: unknown = await runFetch(items, root, { confirm: yes, ytDlp }).catch(
+    (error: unknown) => error,
+  );
+  expect(result).toBeInstanceOf(AggregateError);
+  if (!(result instanceof AggregateError)) throw new Error("Expected all download failures to be reported");
+  expect(result.errors).toHaveLength(4);
+  for (const [path, reason] of [
+    ["bad-first", "sha256 mismatch"],
+    ["missing-http", "HTTP 404"],
+    ["failed-video.mp4", "yt-dlp failed"],
+    ["bad-last", "sha256 mismatch"],
+  ] as const) {
+    expect(result.message).toContain(path);
+    expect(result.message).toContain(reason);
+  }
+  expect(result.message).toContain("Written: 2 files\nlater-missing\nlater-corrupt");
+  for (const path of ["later-missing", "later-corrupt"])
+    expect(hash(await readFile(join(root, path)))).toBe(hash("fixture bytes"));
+  // Bad downloads and their staging directories are removed, including the first and last items.
+  expect((await readdir(root)).sort()).toEqual(["later-corrupt", "later-missing"]);
+  expect(requests.filter((request) => request === "GET /file")).toHaveLength(4);
+  expect(requests).toContain("GET /missing");
 });
 
 test("resolveGithubSamples maps _base and relative string, list and object entries to concrete URLs", async () => {
@@ -282,6 +318,26 @@ test("HTTP failures are reported without leaving a downloaded file", async () =>
   expect(await Bun.file(join(root, "deps/file")).exists()).toBe(false);
 });
 
+test("planFetch rejects GitHub manifests with undeclared samples and names every missing declaration", async () => {
+  const manifest = JSON.stringify({ kick: "kick.wav", hats: ["hats/closed.wav", "hats/open.wav"] });
+  bodies.set("/x/y/main/strudel.json", manifest);
+  const localFetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const url = new URL(String(input));
+    if (url.hostname !== "raw.githubusercontent.com") throw new Error("Unexpected remote URL");
+    return fetch(`${origin}${url.pathname}`, init);
+  }) as typeof fetch;
+  const def = definition([
+    file("deps/pack/strudel.json", { source: "github:x/y", sha256: hash(manifest) }),
+    file("deps/pack/kick.wav", { source: "https://raw.githubusercontent.com/x/y/main/kick.wav" }),
+  ]);
+  await expect(planFetch(def, root, localFetch)).rejects.toThrow(
+    "GitHub sample paths must be declared in def.files:\ndeps/pack/hats/closed.wav\ndeps/pack/hats/open.wav",
+  );
+  // Reject the definition before requesting sample sizes or downloading any pack contents.
+  expect(requests).toEqual(["GET /x/y/main/strudel.json"]);
+  expect(await Bun.file(join(root, "deps/pack/strudel.json")).exists()).toBe(false);
+});
+
 test("GitHub manifests and their samples are planned, downloaded and verified locally", async () => {
   const manifest = JSON.stringify({ kick: ["audio/kick.wav"] });
   bodies.set("/x/y/release/strudel.json", manifest);
@@ -304,6 +360,12 @@ test("GitHub manifests and their samples are planned, downloaded and verified lo
     written: ["deps/pack/strudel.json", "deps/pack/audio/kick.wav"],
   });
   expect((await verifyFetch(def, root)).every((item) => item.state === "ok")).toBe(true);
+  requests.length = 0;
+  await rm(join(root, "deps/pack/audio/kick.wav"));
+  expect((await verifyFetch(def, root)).map((item) => item.state)).toEqual(["ok", "missing"]);
+  await local("deps/pack/audio/kick.wav", "tampered sample");
+  expect((await verifyFetch(def, root)).map((item) => item.state)).toEqual(["ok", "corrupt"]);
+  expect(requests).toEqual([]);
 });
 
 async function cli(args: string[], input = "") {
