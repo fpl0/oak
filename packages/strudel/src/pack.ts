@@ -1,7 +1,8 @@
 // Prebake from the self-hosted sound pack (architecture §6.2, promoted from spikes/s3-sounds/src/oak-audio.ts).
 // Local only: every URL comes from `<soundsRoot>/manifest.json`, which `scripts/sounds/mirror.ts` writes.
 //
-// Gotchas kept (docs/spikes.md, s3):
+// Gotchas kept (docs/spikes.md, s3). The `_base`, gm_* and `aliasBank` ones still hold on the pinned Strudel main
+// (pack-main.test.ts, docs/spikes.md s-main):
 // - `samples(url, base)` registers a junk `_base` sound: fetch the JSON ourselves, delete `_base`, call
 //   `samples(object, base)`.
 // - `registerSoundfonts()` registers all 125 gm_* names: keep only the mirrored ones and pin `n` onto the

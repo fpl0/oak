@@ -7,14 +7,19 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import * as superdough from "superdough";
+import { SILENT_CONTROLS } from "../../../content/toolbox.ts";
 import { adsrValues, DELAY_DEFAULTS, FILTER_Q_DEFAULT, SYNTH_ENVELOPE_DEFAULTS } from "./probes.ts";
 
 const sd = superdough as unknown as {
   getADSRValues(p: (number | undefined)[], curve?: string, defaults?: number[]): number[];
   getDefaultValue(control: string): unknown;
 };
-const root = dirname(createRequire(import.meta.url).resolve("superdough/package.json"));
+// superdough is packed from the pinned Strudel main (scripts/strudel/pin.json): the sources sit at the package
+// root as in 1.3.0, and `main` is the built `dist/index.mjs`, which is what Oak imports.
+const require = createRequire(import.meta.url);
+const root = dirname(require.resolve("superdough/package.json"));
 const source = (file: string) => readFileSync(join(root, file), "utf8");
+const webaudioRoot = dirname(require.resolve("@strudel/webaudio/package.json"));
 
 describe("probe defaults = superdough's", () => {
   test("the synth envelope defaults are the ones every superdough synth passes", () => {
@@ -64,5 +69,27 @@ describe("probe defaults = superdough's", () => {
     const helpers = source("helpers.mjs");
     expect(helpers).toMatch(new RegExp(`q = ${FILTER_Q_DEFAULT},`));
     expect(helpers).toContain("let max = clamp(2 ** (envAbs - offset) * frequency, 0, 20000);");
+  });
+});
+
+describe("silent controls (content/toolbox.ts SILENT_CONTROLS) are still silent", () => {
+  // Core registers them (they reach OSC/SuperDirt); superdough never reads them, so in Oak they do nothing.
+  const word = (name: string) => new RegExp(`\\b${name}\\b`);
+  test("neither superdough's bundle nor @strudel/webaudio's names one", () => {
+    const bundles = {
+      superdough: readFileSync(join(root, "dist/index.mjs"), "utf8"),
+      webaudio: readFileSync(join(webaudioRoot, "dist/index.mjs"), "utf8"),
+    };
+    for (const c of SILENT_CONTROLS)
+      for (const [name, text] of Object.entries(bundles))
+        expect([c, name, word(c).test(text)]).toEqual([c, name, false]);
+  });
+  test("superdough's sources read none of them; `amp` is only a local of the noise worklet", () => {
+    const files = ["superdough.mjs", "helpers.mjs", "synth.mjs", "sampler.mjs", "worklets.mjs"];
+    for (const c of SILENT_CONTROLS) {
+      const readers = files.filter((f) => word(c).test(source(f)));
+      expect([c, readers]).toEqual([c, c === "amp" ? ["worklets.mjs"] : []]);
+    }
+    expect(source("worklets.mjs")).toMatch(/let amp = 0\.5,/);
   });
 });

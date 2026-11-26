@@ -5,6 +5,7 @@ import { parseProgram, stringArgs, walk } from "../lint/ast.ts";
 import type { LiteralRole } from "../normalize/hap.ts";
 import { hapToEvent } from "../normalize/hap.ts";
 import type { OakEvent } from "../types.ts";
+import { takeSwallowedErrors, watchSwallowedErrors } from "./console.ts";
 import { errorMessage, GraderError } from "./errors.ts";
 import { FUEL } from "./fuel.ts";
 import { R, resetCollector, safeEval, TRACK_KEY } from "./realm.ts";
@@ -142,14 +143,20 @@ export function queryCycles(
     const state = new core.State(new core.TimeSpan(core.Fraction(c), core.Fraction(c + 1)), { _cps: cps });
     for (const src of sources) {
       let haps: Hap[];
+      let swallowed: string[];
+      watchSwallowedErrors();
       try {
         haps = src.pattern.query(state);
       } catch (e) {
         if (FUEL.exceeded) throw workError(c);
         throw new GraderError("query", `bar ${c + 1}: ${errorMessage(e)}`);
+      } finally {
+        swallowed = takeSwallowedErrors();
       }
       // Strudel swallows errors in a few places (tonal's try/catch → silence): the sticky flag still tells.
       if (FUEL.exceeded) throw workError(c);
+      // Strudel main's `stack` logs a part's error and plays the rest: it is still this bar's query error.
+      if (swallowed.length > 0) throw new GraderError("query", `bar ${c + 1}: ${swallowed[0]}`);
       // Fragments count too: a cycle this dense is never music.
       if (haps.length > hapCap * 4) {
         throw new GraderError(

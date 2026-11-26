@@ -74,7 +74,7 @@ describe("STYLE §5.2–§5.3, the prose: every sentence about a dictionary or a
     expect(full.includes(72)).toBe(false);
   });
 
-  test('mode("below") is the default: the top note at or below the anchor (default c5); root:g2 puts C on C2, A on A1, G on G2', async () => {
+  test('mode("below") is the default: the top note at or below the anchor (default c5); root:g2 puts C on C3, A on A2, G on G2', async () => {
     for (const s of ["C", "Am", "F^7", "G7", "Dm9", "Bb13"]) {
       const notes = await one(`chord("${s}").voicing()`);
       expect([s, Math.max(...notes) <= 72]).toEqual([s, true]);
@@ -82,7 +82,8 @@ describe("STYLE §5.2–§5.3, the prose: every sentence about a dictionary or a
     }
     expect(Math.max(...(await one('chord("C^7").anchor("g4").voicing()')))).toBeLessThanOrEqual(67);
     const roots = await played('chord("<C A G>").mode("root:g2").voicing()', 3);
-    expect(roots.map((r) => nameOf(r[0] as number))).toEqual(["C2", "A1", "G2"]);
+    // Strudel main: the lowest root at or above the anchor (1.2.6: the highest at or below, C2 A1 G2).
+    expect(roots.map((r) => nameOf(r[0] as number))).toEqual(["C3", "A2", "G2"]);
   });
 
   test("guidetones plays two notes, the 3rd and the 7th (or 6th); ireal-ext colours plain symbols (C → C E A, Co → C E♭ G♭ A)", async () => {

@@ -68,6 +68,8 @@ function resetRequestState(): void {
   tonal.resetVoicings?.(); // voicing() keeps a module-global last voicing and default dictionary
   core.useRNG?.("legacy");
   core.reset_state?.();
+  // Strudel main: `setDefaultJoin` sets a module-global in core that the snapshot cannot see (docs/spikes.md s-main).
+  core.setDefaultJoin?.("in");
 }
 
 function lintToDiagnostic(d: LintDiagnostic): Diagnostic {

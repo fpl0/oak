@@ -78,6 +78,10 @@ describe("logs", () => {
     expect(isSkipMessage("[webaudio] skip hap: still loading")).toBe(true);
     expect(parseStrudelLog("hello").tag).toBe("other");
     expect(missingSoundOf("[getTrigger] error: sound gm_violin not found! Is it loaded?")).toBe("gm_violin");
+    // Strudel main logs an output error as `[getSchedule]`: Oak's tag for it stays "getTrigger".
+    const output = "[getSchedule] error: sound gm_violin not found! Is it loaded?";
+    expect(parseStrudelLog(output).tag).toBe("getTrigger");
+    expect(missingSoundOf(output)).toBe("gm_violin");
     expect(isNoise("[superdough] Deprecation warning: ... onended = callback")).toBe(true);
   });
 });

@@ -77,7 +77,7 @@ describe("plain sounds on the playing pattern", () => {
     let plain = true;
     let session = newSession();
     const repl = core.repl({
-      defaultOutput: () => {},
+      onSchedule: () => {},
       getTime: () => 0,
       transpiler,
       beforeEval: async () => {

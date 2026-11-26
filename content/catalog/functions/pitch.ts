@@ -190,7 +190,7 @@ export const pitchFns = defineFns([
     tool: "tb.mode.root",
     kind: "argument",
     signature: '.mode("root:g2")',
-    explanation: "Root-position voicings: the root is the lowest note, at or below the note you name.",
+    explanation: "Root-position voicings: the root is the lowest note, at or above the note you name.",
     example: ex(88, 'chords: chord("<C Am F G>").mode("root:g2").voicing().s("piano")'),
   },
   {

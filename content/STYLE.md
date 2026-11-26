@@ -209,7 +209,7 @@ chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").voicing().s("rhodes")
 ```
 
 1. `chord("…")` then optional `.dict()`, `.anchor()`, `.mode()`, then `.voicing()`. Controls go **before** `.voicing()`.
-2. Modes: `below` (default: top note at or below the anchor, default anchor `c5`), `root:<note>` (root position; the bass is the highest root at or below that note, so `.mode("root:g2")` puts C on C2, A on A1 and G on G2), `duck` (J3.L01). **`mode("above")` is forbidden** (it behaves differently in the next Strudel release). **[learner: error `code.mode-above`]**
+2. Modes: `below` (default: top note at or below the anchor, default anchor `c5`), `root:<note>` (root position; the bass is the lowest root at or above that note, so `.mode("root:g2")` puts C on C3, A on A2 and G on G2. Strudel 1.2.6 took the highest root at or below; Strudel main changed it, docs/spikes.md s-main), `duck` (J3.L01). **`mode("above")` is forbidden** (it behaves differently in the next Strudel release). **[learner: error `code.mode-above`]**
 3. **No slash chords inside `chord()`.** `chord("C/E")` throws `Invalid argument`, because `/` is the pattern slow-down operator. An inversion is written by giving the bass note to the `bass:` track (or by a hand-voiced note list); the display layer derives `C/E`. **[learner: error `code.slash-chord`]**
 4. Voicings are graded by pitch-class set and bass note only. Never author a check, a hint or prose that depends on a voicing's octave, top note or note count (the default dictionary returns five notes for a triad).
 5. `voicing()` spells with flats and odd enharmonics; display re-spells.

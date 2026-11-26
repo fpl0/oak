@@ -339,7 +339,7 @@ export const toolbox: readonly ToolEntry[] = defineToolbox([
   row("C", "tb.mode.below", "tool", '.mode("below")', "U05.L08", "top note at or below the anchor", { gated: true }),
   row("C", "tb.dict.triads", "tool", '.dict("triads")', "U05.L08", "three-note voicings", { gated: true }),
   row("C", "tb.add", "tool", '.add(n("…")) before .scale()', "U06.L01", "stacking thirds on any degree"),
-  row("C", "tb.mode.root", "tool", '.mode("root:g2")', "U06.L11", "root-position voicings with the root at or below a chosen note"),
+  row("C", "tb.mode.root", "tool", '.mode("root:g2")', "U06.L11", "root-position voicings with the root at or above a chosen note"),
   row("C", "tb.rev", "tool", ".rev()", "U07.L02", "retrograde"),
   row("C", "tb.scaleTranspose", "tool", ".scaleTranspose(steps) after .scale()", "U07.L02", "sequence"),
   row("C", "tb.rootNotes", "tool", ".rootNotes(2)", "U08.L01", "root bass lines from chords"),

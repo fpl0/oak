@@ -23,7 +23,7 @@ async function evaluate(code: string, scopeTrack: () => string | null): Promise<
   const session = newSession();
   let out: Strudel.Pattern | undefined;
   const repl = core.repl({
-    defaultOutput: () => {},
+    onSchedule: () => {},
     getTime: () => 0,
     transpiler,
     beforeEval: async () => installTrackWrapper(session, () => ({ muted: new Set(), solo: null })),

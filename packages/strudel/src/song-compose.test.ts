@@ -392,7 +392,7 @@ function harness(): Harness {
     setCps: (cps) => repl.setCps(cps),
   };
   const repl = core.repl({
-    defaultOutput: () => {},
+    onSchedule: () => {},
     getTime: () => 0,
     transpiler,
     beforeEval: async () => {

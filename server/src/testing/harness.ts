@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GradeResult, HintRung, LintContext, LintResult } from "@oak/content-kit";
 import type { EvalResult, GradeRequest, GraderHost } from "@oak/grader";
+import strudelPin from "../../../scripts/strudel/pin.json" with { type: "json" };
 import { createServer, type OakServer, type ServerOptions } from "../app.ts";
 import { testConfig } from "../config.ts";
 import { fixtureContent } from "../content/fixture.ts";
@@ -66,7 +67,12 @@ export class FakeHost implements GraderHost {
     killMs: [],
   };
   async ready() {
-    return { kind: "ready" as const, strudelVersion: "1.2.6", ms: 0 } as never;
+    // The pinned Strudel `main` commit (scripts/strudel/pin.json), as `main.<short sha>`.
+    return {
+      kind: "ready" as const,
+      strudelVersion: `main.${strudelPin.commit.slice(0, 7)}`,
+      ms: 0,
+    } as never;
   }
   async analyze(code: string, opts: unknown): Promise<EvalResult> {
     this.calls.push({ op: "analyze", arg: { code, opts } });

@@ -91,7 +91,8 @@ export default defineConfig(({ mode }) => ({
     },
   },
   define: {
-    // @strudel/core's errorLogger reads process.env.NODE_ENV (spike S1).
+    // The errorLoggers of @strudel/core, superdough and @strudel/webaudio's dist read process.env.NODE_ENV (spike S1;
+    // still so on the pinned Strudel main, docs/spikes.md s-main).
     "process.env.NODE_ENV": JSON.stringify(mode === "production" ? "production" : "development"),
   },
   server: {
@@ -143,6 +144,8 @@ export default defineConfig(({ mode }) => ({
       "clsx",
       "@mdx-js/react",
       // Loaded on the first gesture through @oak/strudel; pre-bundled so that load never triggers a re-optimise.
+      // Packed from the pinned Strudel main (scripts/strudel/pin.json): each is one `dist/index.mjs`. superdough
+      // imports @kabelsalat/web lazily (on `.kabelsalat` code only), and the pre-bundle follows it.
       "@strudel/core",
       "@strudel/mini",
       "@strudel/tonal",

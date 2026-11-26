@@ -1107,6 +1107,110 @@ retuned by the build's own measurement and are not measured by the harness.
 lesson-loop sections of `wave5.pw.ts` and `wave7.pw.ts` all pass on pack v4. Not re-run: the other `wave{4,5,6,7}`
 sections (band balance, chords, tuning tables of `sound-wave6.json`), which were measured on pack v3's GM fonts.
 
+## s-main: Strudel main b8b59d9
+
+Oak moved from npm `@strudel/*` 1.2.6 / `superdough` 1.3.0 to packages packed from `codeberg.org/uzu/strudel`
+`main` at `b8b59d911fb6369591b0d652ad733600c8bf7f60` (2026-11-25; `scripts/strudel/pin.json`, `STRUDEL_PIN` in
+`@oak/strudel`). Each line says what changed on main and what Oak did. Everything was read in the pinned source
+(`vendor/strudel/.src/<commit>/packages/*`) against the 1.2.6/1.3.0 packages and, where it says so, executed.
+
+**API changes Oak had to follow**
+- `repl({ defaultOutput })` throws on main (PR #2138): the output hook is `onSchedule(hap, t, cps)`, `t` the
+  absolute AudioContext onset (scheduler latency 0.1 s already added, as before). `webaudioOutput(hap, t, cps)`
+  (was `(hap, deadline, duration, cps, t)`); the duration is `hap.duration / cps` inside it. `Cyclist({ onTrigger })`
+  throws too. Oak: `editor.ts`, `pattern-player.ts`, the four unit-test harnesses, `e2e/main.tsx`,
+  `packages/audio/e2e/wave4.ts`.
+- `Pattern.onTrigger(fn)` is a deprecated wrapper of `.onSchedule(fn)`; a hap carries `context.onSchedule` and
+  `context.dominantSchedule` (were `onTrigger`/`dominantTrigger`). The offline renderer (`offline/frame.ts`) and
+  `e2e/songs-render.ts` replay core's `getSchedule` with these names and the new `webaudioOutput` signature. Before
+  the fix they called `webaudioOutput(hap, deadline, duration, cps, time)`, which main reads as `t = deadline`,
+  `cps = duration`: every export would have been mistimed. Not caught by a unit test (browser only); Task 3's e2e
+  and audibility runs exercise it.
+- `getTrigger` → `getSchedule`: an output error logs as `[getSchedule] error: …`. `parseStrudelLog` maps it to
+  Oak's `getTrigger` tag (`pure.test.ts`).
+- `Cyclist` timing state: `num_cycles_at_cps_change`, `seconds_at_cps_change`, `num_ticks_since_cps_change` became
+  `checkpoint: { cycles, seconds }` and `num_ticks_since_checkpoint`; `targetTime` reads `hap.part.begin` and
+  haps with `context.processParts` are scheduled too. `transport.ts` read the old fields, so on main it always took
+  its "estimate from now" fallback, one clock tick (50 ms) off what the scheduler plays. Fixed; `timing.test.ts` now
+  drives a real `Cyclist` on a hand-run clock and checks `timeOfCycleFor`/`cycleAtTime` against every scheduled
+  onset across a tempo change (RED before: 50 ms off).
+- `stack()` catches an error in one of its parts, logs it through core's `errorLogger` as `[cyclist] error: …` and
+  plays the other parts (1.2.6: the error left the query, so nothing played). In the page that is Strudel's
+  behaviour now. The grader keeps its 1.2.6 verdict: `queryCycles` watches for those swallowed lines
+  (`console.ts` `watchSwallowedErrors`) and reports a `query` error, `bar N: <message>`, so U07.L02 S4
+  (`.scaleTranspose()` before `.scale()`) grades as before. The fuel meter still wins (`FUEL.exceeded` first).
+  Limit: core's logger drops a line identical to one logged in the last second, so an error logged during
+  evaluation and again in the first bar's query within 1 s is not seen twice (the fuel and lint paths are unaffected).
+- The transpiler appends `silence` when code does not end in an expression (1.2.6 threw "unexpected ast format
+  without body expression"). `const x = 1` is now `eval.silent`; labelled tracks followed by a declaration play.
+  Oak follows Strudel here (`runtime.test.ts`); see decision 156.
+- Voicings: `mode("root:<note>")` now puts the **lowest root at or above** the anchor (1.2.6: highest at or below).
+  `chord("<C A G>").mode("root:g2")`: C3 A2 G2 (was C2 A1 G2). `mode("above")` is fixed the same way; the old
+  behaviours are `oldroot:` and `oldabove:`. Executed both versions. Oak: STYLE §5.2 and its test
+  (`wave7-dictionaries.test.ts`), the toolbox and catalog copy ("at or above"), and U06.L11 S3's example moves from
+  `root:g3` to `root:a2`, which plays the same notes as before (C3 G3 A2 A2 at the bottom; pinned in
+  `u05-u07-music.test.ts`). Other `root:` code is the owner's call (decision 156).
+- New names in core's scope: `open` and `close` (signals 0→1 and 1→0), `getClockTime`/`setClockTime`,
+  `getSchedule`/`getScheduleFunc`/`setScheduleFunc`, `setDefaultJoin`, `base`, `stackRepeat`, `stackCenter`,
+  `growlist`, `cycleStruct`, `flux`, `juxFlip`, `isobite`, `isquare`, `fme`, `i`, `log2`, `density`; on the prototype
+  also `.onSchedule`, `.bb` (alias of `byteBeatExpression`), `.sdbus`, `.fme1`–`.fme8`, `.stackLeft`/`.stackRight`.
+  Removed: `getTrigger`, `getTriggerFunc`, `setTriggerFunc`, `chooseOut`, `delayspeed`; tonal no longer exports the
+  `simple`/`complex` iReal dictionaries. `knownStrudelNames()` follows automatically.
+  - `evalScope` puts every export on `globalThis`, so in the page `open`/`close` now shadow `window.open`/`close`:
+    the strict-profile test's `open(...)` row no longer reached the window and was replaced by `prompt(...)`.
+  - Added to the strict profile's gadgets: `getClockTime setClockTime getSchedule getScheduleFunc setScheduleFunc
+    setDefaultJoin bb`; `bb` also to the member names. The grader realm shadows `setScheduleFunc setClockTime`.
+  - `setDefaultJoin(alignment)` sets a module-global (`DEFAULT_ALIGNMENT` in core's pattern.mjs) that the realm
+    snapshot cannot see: one grading request changed how later ones joined. The grader resets it to `'in'` per
+    request (`runtime.test.ts`, RED before). The page does not reset it: like strudel.cc, it persists until reload.
+
+**What the packages look like now**
+- Each package's `main` is a Vite-built `dist/index.mjs` (1.2.6 shipped sources). `@strudel/webaudio`'s bundle
+  inlines its own copy of `superdough/superdoughoutput.mjs` (the `SuperdoughAudioController` used by
+  `renderPatternAudio`) and of superdough's `errorLogger`; everything else comes from the one `superdough`.
+- `superdough` imports `@kabelsalat/web` lazily (only for kabelsalat code); `@strudel/core` no longer depends on it.
+- `process.env.NODE_ENV` is read by the bundles of core, superdough and webaudio: the Vite `define` stays.
+- `optimizeDeps.include` needs nothing new: every listed package still exists and a production `vite build` (into a
+  scratch directory) passes. The dev server's pre-bundle itself was not run.
+
+**Checked and unchanged** (executed unless noted)
+- `pack.ts` gotchas (`pack-main.test.ts`): `samples(url)` still registers the map's `_base` as a sound;
+  `registerSoundfonts()` still registers all 125 `gm_*` names (the keys of `gm.mjs`); `aliasBank` still copies only
+  the entries that exist when it is called. All three workarounds stay. (`samples`, `processSampleMap` and
+  `aliasBank` are also byte-identical to 1.3.0.)
+- `SILENT_CONTROLS` (`leslie lrate lsize amp squiz triode ring`): core registers them, superdough and webaudio read
+  none (`probes-pinned.test.ts`; `amp` occurs only as a local of the noise worklet).
+- The probe defaults (synth envelope, delay feedback 0.5 / sync 3/16 / clamp 0.98, filter Q 1): unchanged
+  (`probes-pinned.test.ts`, the sources still sit at the package root).
+- `superdough(value, t, hapDuration, cps, cycle)`, `zyklus.mjs` (the clock), `scaleTranspose`, the skip and
+  "not found" log texts, the default values table and the gain curve code: unchanged (read).
+- Speed: evaluating and querying a four-track piece 40 times took 362–387 ms on both versions.
+
+**Gain curve and defaults (for the walkthroughs' scope restore).** All in `superdough/superdough.mjs`, exported by
+`superdough` and re-exported by `@strudel/webaudio` (`export * from "superdough"`), so they are in the page's
+Strudel scope (Oak's prebake passes webaudio to `evalScope`); the grader realm (core, mini, tonal) has none of them.
+Identical to 1.3.0. Oak itself calls none of them.
+- Gain curve: setter `setGainCurve(fn)`; **no getter**. The state is the module-local `let gainCurveFunc`, initially
+  the identity `(val) => val`. `applyGainCurve(x)` applies it (to `gain`, `postgain`, `delay`, `busgain`, `shapevol`,
+  `distortvol`), so a curve can be observed but not read back. Restore: `setGainCurve((v) => v)`. To snapshot a
+  curve someone else set, wrap the scope's `setGainCurve` (globalThis / `strudelScope`) before their code runs.
+- Defaults have two layers:
+  - `setDefault(control, value)` writes the module-local object `defaultDefaultValues` (no getter for it);
+    `resetDefaults()` copies it back from a frozen module-init copy.
+  - Playback reads the module-local Map `defaultControls` through `getDefaultValue(key)` (the getter, one key at a
+    time; there is no way to list the keys). `setDefaultValue(key, v)` and `setDefaultValues(obj)` write it;
+    `resetDefaultValues()` rebuilds it from `defaultDefaultValues`; `setVersionDefaults(version)` is
+    `resetDefaultValues()` plus `fanchor = 0.5` for version `'1.0'`.
+  - So **`setDefault('gain', 1)` changes nothing audible until `resetDefaultValues()` runs**. strudel.cc calls
+    `setVersionDefaults(...)` after every evaluation (`useReplContext.jsx` and `MiniRepl.jsx` `afterEval`), and
+    `resetDefaults()` on its reset button; Oak calls neither, so a helper's `setDefault` is silent in Oak unless
+    Oak calls `resetDefaultValues()` after evaluating it.
+  - Module-init values: `s 'triangle'`, `gain 0.8`, `postgain 1`, `density '.03'`, `channels [1, 2]`,
+    `phaserdepth 0.75`, `shapevol 1`, `distortvol 1`, `distorttype 0`, `delay 0`, `busgain 1`,
+    `byteBeatExpression '0'`, `delayfeedback 0.5`, `delaysync 3/16`, `orbit 1`, `i 1`, `velocity 1`, `fft 8`,
+    `tremolodepth 1`, `tremolophase 0`, `release 0.01`. Restore both layers: `resetDefaults(); resetDefaultValues();`.
+    To snapshot instead: `getDefaultValue(k)` for each of these keys (and any key the helper sets).
+
 ## Contracts
 
 ### Author summary

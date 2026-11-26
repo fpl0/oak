@@ -7,7 +7,7 @@
 // accidental `import "@strudel/core"` elsewhere fails the typecheck (TS7016).
 //
 // The modules are untyped (`any`) on purpose: the spike code that gets promoted was written against
-// `any`, and the surface differs between 1.2.6 and Strudel main. Use the structural types in the
+// `any`, and the surface moves with Strudel main (pinned in scripts/strudel/pin.json). Use the structural types in the
 // `Strudel` namespace below to annotate values at the edges; every fact in them was executed in Wave 0
 // (docs/spikes.md, s1 FACT (h) and the s2/s4 gotchas).
 

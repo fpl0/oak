@@ -204,6 +204,14 @@ describe("chord names read off the music (U05.L05, U05.CP, U06.L11)", () => {
     expect(got).toEqual((e as { correct: { rn: string[] } }).correct.rn);
     expect(got).toEqual(["I", "V6", "vi"]);
   });
+  test("U06.L11 S3: the root-position contrast stands on C3, G3, A2, A2, as the step's prose and the hook expect", async () => {
+    // `.mode("root:a2")`: Strudel main takes the lowest root at or above the anchor (1.2.6's `root:g3` played this).
+    const step = U06L11.steps.find((x) => x.id === "S3") as { example: { id: string; code: string } };
+    expect(step.example.id).toBe("roots-low");
+    const evs = await events(step.example.code, 4);
+    const lowest = [0, 1, 2, 3].map((bar) => Math.min(...chordAt(evs, "chords", bar)));
+    expect(lowest).toEqual(notes("C3 G3 A2 A2"));
+  });
 });
 
 describe("voice leading by hand (U05.L07, U05.L08)", () => {

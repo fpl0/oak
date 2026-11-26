@@ -34,6 +34,8 @@ export interface StrudelCore {
   logger(message: string): void;
   useRNG?(name: string): void;
   reset_state?(): void;
+  /** Strudel main: the default alignment of patterned operators ("in" unless code changes it), realm-wide. */
+  setDefaultJoin?(alignment: string): void;
 }
 
 export interface StrudelTonal {

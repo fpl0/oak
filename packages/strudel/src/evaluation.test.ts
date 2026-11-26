@@ -47,7 +47,7 @@ function harness(): Harness {
   let session = newSession();
   let pendingBand: { code: string; roles: string[] } | null = null;
   const repl = core.repl({
-    defaultOutput: () => {},
+    onSchedule: () => {},
     getTime: () => 0,
     transpiler,
     beforeEval: async () => {

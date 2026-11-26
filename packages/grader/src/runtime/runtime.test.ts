@@ -288,15 +288,35 @@ describe("errors surface instead of being swallowed", () => {
       message: "bar 1: boom",
     });
   });
+  test("an error in one part of a stack is a query error too, though Strudel main's stack logs it and plays the rest", async () => {
+    // Strudel main (pinned): `stack` catches a part's error, logs `[cyclist] error: …` and returns the other parts.
+    for (const code of [
+      'stack(note("c4"), note("e4").scaleTranspose(1))',
+      'a: note("c4")\nb: note("e4").scaleTranspose(1)',
+      'note("c4").superimpose(x => x.fmap(() => { throw new Error("boom") }))',
+    ]) {
+      const e = await fails(code);
+      expect([code, e.kind, e.message.startsWith("bar 1: ")]).toEqual([code, "query", true]);
+    }
+    // The fuel meter still wins inside a stack: its error is not a query error.
+    expect((await fails('stack(s("hh*16"), s("bd*1000000"))', { fuel: 5000 })).kind).toBe("too-much-work");
+  });
   test("a non-pattern result is reported (the repl would silently play nothing)", async () => {
     expect(await fails("42")).toMatchObject({ kind: "not-a-pattern" });
     expect(await fails('drums: s("bd")\nall(x => 1)')).toMatchObject({ kind: "not-a-pattern" });
   });
-  test("code must end in an expression; empty code is silence, not an error", async () => {
-    expect((await fails("const x = 1")).message).toContain("unexpected ast format without body expression");
-    const r = await run("// nothing yet");
-    expect(r.events).toEqual([]);
-    expect(r.diagnostics.map((d) => d.id)).toEqual(["eval.silent"]);
+  test("code that ends in a declaration, like empty code, is silence, not an error (Strudel main)", async () => {
+    // 1.2.6 threw "unexpected ast format without body expression"; main's transpiler appends `silence`.
+    for (const code of ["const x = 1", "// nothing yet"]) {
+      const r = await run(code);
+      expect([code, r.events, r.diagnostics.map((d) => d.id)]).toEqual([code, [], ["eval.silent"]]);
+    }
+    // Labelled tracks still play when a declaration comes last.
+    const labelled = await run('a: note("c4 e4")\nconst x = 1');
+    expect(labelled.events.map((e) => [e.track, e.midi])).toEqual([
+      ["a", 60],
+      ["a", 64],
+    ]);
   });
   test("dynamic import is always rejected, even without the lint", async () => {
     const e = await fails("const fs = await import('node:fs')\ns('bd')");
@@ -426,6 +446,14 @@ describe("realm healing and shadowing", () => {
     expect(await fails("s('bd').oakTemp()")).toMatchObject({ kind: "eval" });
     expect(restoreRealm()).toEqual([]);
   });
+  test("setDefaultJoin (Strudel main) changes how this request joins, never the next one", async () => {
+    const code = 'note("c4 e4").add(note("0 7 12"))';
+    const before = (await run(code)).events.map(brief);
+    expect(before).toHaveLength(2);
+    const out = (await run(`setDefaultJoin('out')\n${code}`)).events.map(brief);
+    expect(out).toHaveLength(3);
+    expect((await run(code)).events.map(brief)).toEqual(before);
+  });
   test("the shadow list is an allowlist complement", () => {
     const list = shadowedGlobals();
     for (const name of [
@@ -449,6 +477,8 @@ describe("realm healing and shadowing", () => {
       "evalScope",
       "strudelScope",
       "repl",
+      "setScheduleFunc",
+      "setClockTime",
       "console",
       "prompt",
       "Buffer",

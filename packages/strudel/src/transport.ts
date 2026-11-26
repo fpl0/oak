@@ -6,16 +6,16 @@ import { sortLiveHaps, toLiveHap } from "./haps.ts";
 import { createStore, shallowEqual } from "./store.ts";
 import type { LiveHap, Transport, TransportState } from "./types.ts";
 
-/** The parts of Strudel's `Cyclist` the transport reads (core 1.2.6, cyclist.mjs). */
+/** The parts of Strudel's `Cyclist` the transport reads (core on Strudel main, cyclist.mjs). */
 export interface CyclistLike {
   started: boolean;
   cps: number;
   latency: number;
   now(): number;
   setCps(cps: number): void;
-  num_cycles_at_cps_change: number;
-  seconds_at_cps_change: number | undefined;
-  num_ticks_since_cps_change: number;
+  /** Cycle and clock phase the current tempo is counted from; re-taken on the first tick after a tempo change. */
+  checkpoint: { cycles: number; seconds: number };
+  num_ticks_since_checkpoint: number;
 }
 
 export interface QueryablePattern {
@@ -30,20 +30,19 @@ export interface ClockSource {
   trackOrder(): readonly string[];
 }
 
+/** The scheduler's checkpoint holds for the current tempo: started and ticked at least once since the last change. */
+const exact = (s: CyclistLike): boolean => s.started && s.num_ticks_since_checkpoint > 0 && s.cps > 0;
+
 /** AudioContext time at which cycle `c` sounds, by the scheduler's own formula (`targetTime` in cyclist.mjs). */
 export function timeOfCycleFor(s: CyclistLike, c: number, now: number): number {
-  if (s.started && s.seconds_at_cps_change !== undefined && s.num_ticks_since_cps_change > 0 && s.cps > 0) {
-    return (c - s.num_cycles_at_cps_change) / s.cps + s.seconds_at_cps_change + s.latency;
-  }
+  if (exact(s)) return (c - s.checkpoint.cycles) / s.cps + s.checkpoint.seconds + s.latency;
   const cps = s.cps > 0 ? s.cps : 0.5;
   return now + s.latency + (c - (s.started ? s.now() : 0)) / cps;
 }
 
 /** The cycle that sounds at AudioContext time `t` (inverse of `timeOfCycleFor`). */
 export function cycleAtTime(s: CyclistLike, t: number, now: number): number {
-  if (s.started && s.seconds_at_cps_change !== undefined && s.num_ticks_since_cps_change > 0 && s.cps > 0) {
-    return (t - s.seconds_at_cps_change - s.latency) * s.cps + s.num_cycles_at_cps_change;
-  }
+  if (exact(s)) return (t - s.checkpoint.seconds - s.latency) * s.cps + s.checkpoint.cycles;
   return (s.started ? s.now() : 0) - (now - t + s.latency) * s.cps;
 }
 

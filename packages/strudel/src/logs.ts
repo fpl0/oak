@@ -30,7 +30,9 @@ export function isSkipMessage(message: string): boolean {
 export function parseStrudelLog(message: string, coldSound?: string): StrudelLog {
   const text = String(message);
   const m = /^\[([A-Za-z]+)\]/.exec(text);
-  const tag = (TAGS as readonly string[]).includes(m?.[1] ?? "") ? (m?.[1] as StrudelLog["tag"]) : "other";
+  // Strudel main's repl logs an output error as `[getSchedule]` (1.2.6: `[getTrigger]`); Oak keeps one tag.
+  const raw = m?.[1] === "getSchedule" ? "getTrigger" : (m?.[1] ?? "");
+  const tag = (TAGS as readonly string[]).includes(raw) ? (raw as StrudelLog["tag"]) : "other";
   const log: StrudelLog = { tag, message: text };
   const sampler = SAMPLER_SKIP.exec(text);
   if (sampler?.[1]) log.skippedSound = sampler[1];
@@ -38,7 +40,7 @@ export function parseStrudelLog(message: string, coldSound?: string): StrudelLog
   return log;
 }
 
-/** The sound a `[getTrigger] error: sound x not found! Is it loaded?` line names, or null. */
+/** The sound a `[getSchedule] error: sound x not found! Is it loaded?` line names, or null. */
 export function missingSoundOf(message: string): string | null {
   return NOT_FOUND.exec(message)?.[1] ?? null;
 }

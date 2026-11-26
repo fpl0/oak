@@ -394,7 +394,9 @@ const ALWAYS_SHADOWED: readonly string[] = (
   // Strudel's own doors back into the host realm, and functions that change state the healing cannot see.
   "evaluate evalScope strudelScope repl worklet setStringParser setTime setCpsFunc setIsStarted setPattern " +
   "setTriggerFunc Cyclist ClockCollator createClock addVoicings registerVoicings setDefaultVoicings " +
-  "setVoicingRange voicingAlias voicingRegistry"
+  "setVoicingRange voicingAlias voicingRegistry " +
+  // Strudel main's renames of setTriggerFunc and its clock (docs/spikes.md s-main).
+  "setScheduleFunc setClockTime"
 ).split(" ");
 
 const SAFE_VALUES: Readonly<Record<string, unknown>> = { console: safeConsole };

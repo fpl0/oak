@@ -68,7 +68,10 @@ export const STRICT_GADGETS: ReadonlySet<string> = new Set(
     "errorLogger controls bbexpr byteBeatExpression byteBeatStartTime Pattern Hap State TimeSpan StartRules " +
     "SyntaxError getLeafLocation getLeafLocations getLeaves mini2ast miniAllStrings minify parse " +
     "patternifyAST addVoicings resetVoicings registerVoicings setDefaultVoicings setVoicingRange voicingAlias " +
-    "voicingRegistry packageName"
+    "voicingRegistry packageName " +
+    // Strudel main (docs/spikes.md s-main): the clock and output hook renamed from *Trigger*, and the realm-wide
+    // default join. The 1.2.6 names above stay listed.
+    "getClockTime setClockTime getSchedule getScheduleFunc setScheduleFunc setDefaultJoin bb"
   ).split(" "),
 );
 
@@ -94,7 +97,7 @@ export const STRICT_MEMBER_NAMES: ReadonlySet<string> = new Set(
     "canvas ownerDocument defaultView getRootNode parentNode parentElement contentWindow contentDocument " +
     "documentElement ownerElement frameElement opener audioWorklet srcElement baseURI cookie " +
     "getOwnPropertyDescriptor getOwnPropertyDescriptors getPrototypeOf setPrototypeOf defineProperty " +
-    "defineProperties getOwnPropertyNames getOwnPropertySymbols bbexpr byteBeatExpression"
+    "defineProperties getOwnPropertyNames getOwnPropertySymbols bbexpr byteBeatExpression bb"
   ).split(" "),
 );
 

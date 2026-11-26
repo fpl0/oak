@@ -166,7 +166,7 @@ async function rawPlay(code: string): Promise<() => void> {
   await oak.ready;
   await oak.unlock();
   const repl = core.repl({
-    defaultOutput: webaudio.webaudioOutput,
+    onSchedule: webaudio.webaudioOutput,
     getTime: () => oak.ctx.currentTime,
     transpiler,
   });

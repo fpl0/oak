@@ -10,7 +10,7 @@
 // are symbols, and the `bass:` track decides the inversion. So every check reads the chords together with
 // the bass: `pcset` per onset with `bass: true` over both tracks, `rn-palette` with `allow: ["inversions"]`
 // (V⁶ against V is graded by the bass), and the Make's `chord-inversions` rule, which reads the lowest note
-// across all of the learner's tracks. `.mode("root:g3")` unlocks here and is heard once, in S3, as the
+// across all of the learner's tracks. `.mode("root:a2")` unlocks here and is heard once, in S3, as the
 // contrast: every root at the bottom, the bass leaping.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
@@ -42,10 +42,11 @@ const FOUR = "<C G Am Am>";
 const WALK = "<c3 b2 a2 g2>";
 const FOUR_BARS = code(chordLine(FOUR), bassLine(WALK));
 /**
- * The contrast of S3: the same chords in root position (`.mode("root:g3")`), no bass track: C3, G3, A2, A2.
- * (Integration: `root:g2` put Am at A1 C2 E2, a close chord far too low to hear as one.)
+ * The contrast of S3: the same chords in root position (`.mode("root:a2")`), no bass track: C3, G3, A2, A2.
+ * (Integration: `root:g2` put Am at A1 C2 E2, a close chord far too low to hear as one.) Strudel main takes the
+ * lowest root at or above the anchor; 1.2.6 took the highest at or below, where this was `root:g3`, same notes.
  */
-const ROOTS_LOW = code(`chords: chord("${FOUR}").mode("root:g3").voicing().s("piano")`);
+const ROOTS_LOW = code(`chords: chord("${FOUR}").mode("root:a2").voicing().s("piano")`);
 
 /** S2: two bars, C then G over B. */
 const PREDICT = code(chordLine("<C G>"), bassLine("<c3 b2>"));

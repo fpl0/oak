@@ -172,13 +172,10 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
       const hap = haps[at] as Strudel.Hap;
       const time = Number(hap.whole?.begin.valueOf()) / cps + lead;
       if (time >= until) break;
-      const duration =
-        Number((hap as unknown as { duration: { valueOf(): number } }).duration.valueOf()) / cps;
-      // Same output and custom-trigger semantics as core.repl/getTrigger; errors must fail an export.
-      if (!hap.context.onTrigger || !hap.context.dominantTrigger)
-        await webaudio.webaudioOutput(hap, time - ctx.currentTime, duration, cps, time);
-      if (typeof hap.context.onTrigger === "function")
-        await hap.context.onTrigger(hap, ctx.currentTime, cps, time);
+      // Same output and custom-schedule semantics as core.repl/getSchedule; errors must fail an export.
+      if (!hap.context.onSchedule || !hap.context.dominantSchedule)
+        await webaudio.webaudioOutput(hap, time, cps);
+      if (typeof hap.context.onSchedule === "function") await hap.context.onSchedule(hap, time, cps);
       at++;
       if (at % 32 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }

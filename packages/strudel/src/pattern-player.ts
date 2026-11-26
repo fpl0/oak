@@ -125,9 +125,9 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
   const constructed = captureMessageListeners(
     () =>
       core.repl({
-        defaultOutput: (hap: Strudel.Hap, deadline: number, duration: number, cps: number, t: number) => {
+        onSchedule: (hap: Strudel.Hap, t: number, cps: number) => {
           rt.noteTrigger(hap.value);
-          return webaudio.webaudioOutput(hap, deadline, duration, cps, t);
+          return webaudio.webaudioOutput(hap, t, cps);
         },
         getTime: () => rt.ctx.currentTime,
         transpiler,

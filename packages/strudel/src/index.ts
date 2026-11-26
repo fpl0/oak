@@ -94,6 +94,8 @@ export {
 } from "./song-compose.ts";
 export { soundsIn } from "./sounds-in.ts";
 export * from "./types.ts";
+// The pinned Strudel `main` commit Oak is built on (scripts/strudel/pin.json).
+export { STRUDEL_PIN, type StrudelPin } from "./version.ts";
 export { LIMITER, limiterMakeupDb };
 
 /** Strudel's CodeMirror settings as Oak sets them, in FULL, before the first mirror (docs/spikes.md s2). */

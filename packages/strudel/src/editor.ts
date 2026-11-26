@@ -138,10 +138,10 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         root,
         id: opts.id,
         initialCode: opts.initialCode,
-        // 1.2.6 API (`onSchedule` on Strudel main): the only module that knows.
-        defaultOutput: (hap: Strudel.Hap, deadline: number, duration: number, cps: number, t: number) => {
+        // Strudel main's output hook (`defaultOutput` until 1.2.6): `t` is the absolute onset in AudioContext time.
+        onSchedule: (hap: Strudel.Hap, t: number, cps: number) => {
           rt.noteTrigger(hap.value);
-          return webaudio.webaudioOutput(hap, deadline, duration, cps, t);
+          return webaudio.webaudioOutput(hap, t, cps);
         },
         getTime: () => rt.ctx.currentTime,
         transpiler,
