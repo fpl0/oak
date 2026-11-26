@@ -96,6 +96,21 @@ describe("requests and errors", () => {
     expect(request.sampleRate).toBe(48000);
     expect(request.muted).toEqual(["band.bass"]);
     expect(request.soundsRoot).toBe("/sounds/v5");
+    // No walkthrough fields unless asked for: an export's request is what it always was.
+    expect("extra" in request || "cycles" in request).toBe(false);
+  });
+  test("a walkthrough render carries its scope and a whole cycle count", () => {
+    const extra = {
+      publicRoot: "/api/walkthroughs/wt.x/files/",
+      sampleMaps: [],
+      helperSource: null,
+      helperStubs: [],
+    };
+    const request = validateRequest({ code: "mel: s('bd')", cycles: 8, extra });
+    expect(request.cycles).toBe(8);
+    expect(request.extra).toEqual(extra);
+    for (const cycles of [0, -2, 1.5, NaN])
+      expect(() => validateRequest({ code: "silence", cycles })).toThrow(PieceRenderError);
   });
   test("empty code, bad sample rates and timeouts fail before creating a realm", () => {
     expect(() => validateRequest({ code: " " })).toThrow(PieceRenderError);

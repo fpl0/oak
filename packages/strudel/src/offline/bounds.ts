@@ -19,6 +19,8 @@ export const MAX_LITERAL = 100_000;
 export const MAX_NOTES = 60_000;
 /** Time the frame may spend reading notes from the pattern before it refuses. */
 export const QUERY_BUDGET_MS = 10_000;
+/** The most cycles a cycle-count render (a walkthrough's step, which has no form) plays: Oak's call. */
+export const WALKTHROUGH_MAX_CYCLES = 64;
 
 interface Node {
   type: string;
@@ -123,9 +125,17 @@ export const largestNumber = (code: string): number => readSource(code).largest;
  * Read the source before running it (bound 1): the bars of its form when it may be rendered, otherwise a typed
  * refusal. `authored` reads Band code with the strict profile; a Band has no form of its own (it follows the piece).
  * `form: false` reads a learner's code that needs no form of its own: a unit song's take or live Make, whose length
- * is the song's (spec §5.2).
+ * is the song's (spec §5.2). `cycles` (a walkthrough's step, a loop with no form) replaces the form's length, capped
+ * at `WALKTHROUGH_MAX_CYCLES`; every other bound still applies.
  */
-export function checkSource(code: string, authored = false, form = !authored): number | null {
+export function checkSource(
+  code: string,
+  authored = false,
+  form = !authored,
+  cycles?: number,
+): number | null {
+  if (cycles !== undefined && !(Number.isInteger(cycles) && cycles > 0))
+    throw new PieceRenderError("invalid-request", "Render a whole number of cycles, at least one.");
   const diagnostics = (authored ? lintStrict : lintBase)(code).filter((d) => d.severity === "error");
   if (diagnostics.length)
     throw new PieceRenderError(
@@ -145,6 +155,7 @@ export function checkSource(code: string, authored = false, form = !authored): n
       `The ${authored ? "Band" : "piece"} writes the number ${formatNumber(largest)}; an export takes numbers up to ${formatNumber(MAX_LITERAL)}, so it would never finish.`,
     );
   if (authored || !form) return null;
+  if (cycles !== undefined) return Math.min(cycles, WALKTHROUGH_MAX_CYCLES);
   const sections = sectionsFromAst(code);
   const bars = sections && ("totalBars" in sections ? sections.totalBars : sections.arrangedBars);
   if (!bars)

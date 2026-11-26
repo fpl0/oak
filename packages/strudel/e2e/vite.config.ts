@@ -59,6 +59,7 @@ export default defineConfig({
       "offline-test.html",
       "offline-render.html",
       "walkthrough-scope.html",
+      "walkthrough-check.html",
     ],
   },
   server: { port: 5192, strictPort: true, host: "127.0.0.1" },

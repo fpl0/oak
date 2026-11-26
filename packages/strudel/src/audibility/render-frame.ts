@@ -5,6 +5,7 @@ import * as core from "@strudel/core";
 import { transpiler } from "@strudel/transpiler";
 import * as webaudio from "@strudel/webaudio";
 import { prebake } from "../pack.ts";
+import { enterWalkthroughScope, type WalkthroughScopeSpec } from "../walkthrough-scope.ts";
 
 export interface RenderRequest {
   type: "render";
@@ -16,6 +17,11 @@ export interface RenderRequest {
   sampleRate: number;
   /** Superdough values to render instead of `code` (an `AudioPlan`'s events: seconds from 0). */
   events?: { at: number; dur: number; value: Record<string, unknown> }[];
+  /**
+   * A walkthrough's scope (its sample maps and helper), entered after Oak's pack. The code is then evaluated as the
+   * editor does (the repl: labelled patterns, `setcpm`, `all()`), because a walkthrough's step is live-coded.
+   */
+  extra?: WalkthroughScopeSpec;
 }
 
 /** Deterministic renders: superdough's reverb impulse response is Math.random() noise, so seed it. */
@@ -29,12 +35,38 @@ function seedRandom(): void {
   };
 }
 
+interface Repl {
+  evaluate(code: string, autostart: boolean): Promise<Strudel.Pattern | undefined>;
+}
+
+/** `code` as a pattern: `evaluate` alone, or the repl inside a walkthrough's scope. */
+async function evaluateCode(req: RenderRequest): Promise<Strudel.Pattern> {
+  if (!req.extra) {
+    const { pattern } = (await core.evaluate(req.code, transpiler)) as { pattern: Strudel.Pattern };
+    return pattern;
+  }
+  let error: unknown;
+  const repl = core.repl({
+    id: "oak_audibility_",
+    getTime: () => 0,
+    transpiler,
+    onEvalError: (e: unknown) => {
+      error = e;
+    },
+  }) as Repl;
+  const pattern = await repl.evaluate(req.code, false);
+  if (error || !pattern)
+    throw new Error(`evaluation: ${String((error as Error)?.message ?? error ?? "no pattern")}`);
+  return pattern;
+}
+
 async function renderOffline(req: RenderRequest, soundsRoot: string) {
   const ctx = new OfflineAudioContext(2, Math.ceil(req.seconds * req.sampleRate), req.sampleRate);
   webaudio.setAudioContext(ctx);
   webaudio.setSuperdoughAudioController(null); // lazily rebuilt for the offline context
   await webaudio.initAudio({ maxPolyphony: 128 });
   await prebake(soundsRoot);
+  if (req.extra) await enterWalkthroughScope(req.extra);
   if (req.events) {
     for (const ev of req.events) await webaudio.superdough({ ...ev.value }, ev.at, ev.dur, 1, ev.at);
     const out = await ctx.startRendering();
@@ -45,7 +77,7 @@ async function renderOffline(req: RenderRequest, soundsRoot: string) {
     };
   }
   const t0 = performance.now();
-  const { pattern } = (await core.evaluate(req.code, transpiler)) as { pattern: Strudel.Pattern };
+  const pattern = await evaluateCode(req);
   const haps = pattern
     .queryArc(0, req.cycles, { _cps: req.cps })
     .filter((h) => h.hasOnset())

@@ -25,6 +25,8 @@ export function validateRequest(request: RenderPieceRequest): FrameRequest {
       request.band.tracks.some((t) => typeof t !== "string" || !t.trim()))
   )
     throw new PieceRenderError("invalid-request", "The Band selection needs its code and track labels.");
+  if (request.cycles !== undefined && !(Number.isInteger(request.cycles) && request.cycles > 0))
+    throw new PieceRenderError("invalid-request", "Render a whole number of cycles, at least one.");
   const song = request.band?.song;
   if (song && !validSong(song))
     throw new PieceRenderError(
@@ -47,6 +49,8 @@ export function validateRequest(request: RenderPieceRequest): FrameRequest {
     solo: request.mutes?.solo ?? null,
     sampleRate,
     soundsRoot: request.soundsRoot ?? pack.publicRoot,
+    ...(request.extra ? { extra: request.extra } : {}),
+    ...(request.cycles !== undefined ? { cycles: request.cycles } : {}),
   };
 }
 

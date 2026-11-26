@@ -5,7 +5,14 @@ import { evalHeadless } from "@oak/grader/testing";
 import * as core from "@strudel/core";
 import * as mini from "@strudel/mini";
 import { transpiler } from "@strudel/transpiler";
-import { boundedQuery, checkSource, largestNumber, MAX_LITERAL, MAX_NOTES } from "./bounds.ts";
+import {
+  boundedQuery,
+  checkSource,
+  largestNumber,
+  MAX_LITERAL,
+  MAX_NOTES,
+  WALKTHROUGH_MAX_CYCLES,
+} from "./bounds.ts";
 import { PieceRenderError } from "./errors.ts";
 
 const piece = (body: string, bars = 2) =>
@@ -79,6 +86,20 @@ describe("bound 1: the source is read before it runs", () => {
       code: "too-long",
       message: "The piece has 129 bars; exports support at most 128.",
     });
+  });
+
+  test("a cycle count replaces the form (a walkthrough step is a loop), capped at WALKTHROUGH_MAX_CYCLES", () => {
+    const loop = 'setcpm(30)\nmel: note("c4")';
+    expect(checkSource(loop, false, true, 8)).toBe(8);
+    expect(checkSource(piece('note("c4")', 2), false, true, 8)).toBe(8);
+    expect(checkSource(loop, false, true, 1000)).toBe(WALKTHROUGH_MAX_CYCLES);
+    expect(WALKTHROUGH_MAX_CYCLES).toBe(64);
+    // The other bounds still hold.
+    expect(refusal(() => checkSource('mel: note("c4").fast(1e7)', false, true, 8))?.code).toBe("too-long");
+    for (const bad of [0, -1, 1.5, Number.NaN])
+      expect(refusal(() => checkSource(loop, false, true, bad))?.code).toBe("invalid-request");
+    // Without a cycle count nothing changes.
+    expect(refusal(() => checkSource(loop))?.code).toBe("length");
   });
 
   test("Band code is read with the strict profile and has no form of its own", () => {

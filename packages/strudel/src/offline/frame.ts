@@ -13,8 +13,9 @@ import {
 import { friendlyEvalError } from "../friendly.ts";
 import { missingSoundOf } from "../logs.ts";
 import { type HapValue, prebake } from "../pack.ts";
-import { warmAll } from "../preload.ts";
+import { soundKeyOf, warmAll } from "../preload.ts";
 import { songLengthBars } from "../song-compose.ts";
+import { enterWalkthroughScope } from "../walkthrough-scope.ts";
 import { boundedQuery, checkSource } from "./bounds.ts";
 import { PieceRenderError, renderFailure } from "./errors.ts";
 import { attachOfflineMaster } from "./master.ts";
@@ -66,7 +67,7 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
   // Bound 1 and 2 (bounds.ts): read before anything runs; the form's bars are the render's length. A unit song's
   // length is the song's form (spec §5.2); the code itself (the live Make, or none) needs no form of its own.
   const song = request.band?.song ?? null;
-  const own = checkSource(request.code, false, song === null);
+  const own = checkSource(request.code, false, song === null, request.cycles);
   const bars = song ? renderableSongBars(songLengthBars(song.def)) : (own as number);
   seedRandom();
   const missing = new Set<string>();
@@ -80,6 +81,18 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
     throw new PieceRenderError("missing-sound", `The sound pack could not load: ${String(error)}`, [
       request.soundsRoot,
     ]);
+  }
+  // A walkthrough's sample maps and helper load on top of Oak's pack. The frame is thrown away after this one take,
+  // so the scope is never left.
+  if (request.extra) {
+    try {
+      await enterWalkthroughScope(request.extra);
+    } catch (error) {
+      throw new PieceRenderError(
+        "evaluation",
+        `The walkthrough's sounds or helper script could not load: ${String((error as Error)?.message ?? error)}`,
+      );
+    }
   }
   const session = newSession();
   const mutes = { muted: new Set(request.muted), solo: request.solo };
@@ -222,7 +235,18 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
     durationS,
     tailS: durationS - length.seconds,
     missingSounds: [],
+    ...(request.cycles !== undefined ? { sounds: soundsOf(haps) } : {}),
   };
+}
+
+/** The distinct sounds the haps play (superdough's keys), in order of first onset. */
+function soundsOf(haps: readonly Strudel.Hap[]): string[] {
+  const out = new Set<string>();
+  for (const hap of haps) {
+    const key = soundKeyOf((hap.value ?? {}) as { s?: unknown; bank?: unknown });
+    if (key !== null) out.add(key);
+  }
+  return [...out];
 }
 
 /** Entry point of the separate, same-origin HTML page (never call in the editor realm). */
