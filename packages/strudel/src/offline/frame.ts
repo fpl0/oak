@@ -235,15 +235,23 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
     durationS,
     tailS: durationS - length.seconds,
     missingSounds: [],
-    ...(request.cycles !== undefined ? { sounds: soundsOf(haps) } : {}),
+    ...(request.cycles !== undefined
+      ? { sounds: soundsOf(haps), defaultSound: String(webaudio.getDefaultValue("s")) }
+      : {}),
   };
 }
 
-/** The distinct sounds the haps play (superdough's keys), in order of first onset. */
+/**
+ * The distinct sounds the haps play (superdough's keys), in order of first onset. A value with no `s` (a bare
+ * `note()`) plays superdough's default voice, `getDefaultValue("s")` (`triangle` on Strudel main unless a helper set
+ * another), with its bank if it has one, exactly as superdough builds the key.
+ */
 function soundsOf(haps: readonly Strudel.Hap[]): string[] {
   const out = new Set<string>();
+  const fallback = String(webaudio.getDefaultValue("s"));
   for (const hap of haps) {
-    const key = soundKeyOf((hap.value ?? {}) as { s?: unknown; bank?: unknown });
+    const value = (hap.value ?? {}) as { s?: unknown; bank?: unknown };
+    const key = soundKeyOf(value.s === undefined ? { ...value, s: fallback } : value);
     if (key !== null) out.add(key);
   }
   return [...out];

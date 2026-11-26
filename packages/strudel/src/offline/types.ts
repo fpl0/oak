@@ -46,6 +46,8 @@ export interface PiecePcm {
   missingSounds: string[];
   /** With `cycles`: the sounds the render played (superdough's `bank_s` keys), in order of first onset. */
   sounds?: string[];
+  /** With `cycles`: the voice a value with no `s` plays (superdough's `getDefaultValue("s")` in the take's scope). */
+  defaultSound?: string;
 }
 
 export interface RenderedPiece extends PiecePcm {

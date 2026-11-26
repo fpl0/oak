@@ -47,7 +47,7 @@ function fakeRenderer(
       const sounds = [...code.matchAll(/s\("([^"]+)"/g)].flatMap((m) =>
         (m[1] as string).split(/[\s*~<>[\]0-9]+/).filter((t) => /^[a-z]+$/.test(t)),
       );
-      return { ok: true, sounds: [...new Set(sounds)], cps: 0.5, cycles };
+      return { ok: true, sounds: [...new Set(sounds)], defaultSound: "triangle", cps: 0.5, cycles };
     },
     async soundAudible(sound: string, code: string, spec: ScopeSpec, at: { cycles: number; cps: number }) {
       calls.push({ kind: "sound", args: [sound, code, spec, at] });
@@ -87,6 +87,7 @@ describe("walkthrough:check", () => {
       isolateSound(
         'setcpm(120/4)\ndrums: s("bd*4")\nhats: s("hh*8")\nsnare: s("~ sd ~ sd")\nbass: note("<c2 a1 f1 g1>").s("plainbass")\n',
         "plainbass",
+        "triangle",
       ),
     );
     expect(last[3]).toEqual({ cycles: 8, cps: 0.5 });
@@ -178,8 +179,10 @@ describe("walkthrough:check", () => {
     );
     expect(walkthroughRoot("wt.sample", {})).toBe(join(homedir(), ".oak/walkthroughs/wt.sample"));
     // Single quotes (a double-quoted string is mini-notation) and `all()` first, so the code's last expression stays.
-    expect(isolateSound('s("bd")', "it's")).toBe(
-      "all((x) => x.filterValues((v) => v != null && typeof v === 'object' && (typeof v.bank === 'string' && v.bank.length > 0 ? v.bank + '_' + v.s : v.s) === 'it\\'s'));\ns(\"bd\")",
+    // A value with no `s` is keyed by the scope's default voice, as superdough plays it.
+    const s = "(v.s === undefined ? 'tri\\'angle' : v.s)";
+    expect(isolateSound('s("bd")', "it's", "tri'angle")).toBe(
+      `all((x) => x.filterValues((v) => v != null && typeof v === 'object' && (typeof v.bank === 'string' && v.bank.length > 0 ? v.bank + '_' + ${s} : ${s}) === 'it\\'s'));\ns("bd")`,
     );
   });
 });

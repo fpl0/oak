@@ -31,7 +31,14 @@ export interface ScopeSpec {
 
 /** One step's render inside the scope: what played, or the renderer's typed refusal (`PieceRenderError`). */
 export type StepRender =
-  | { ok: true; sounds: string[]; cps: number; cycles: number }
+  | {
+      ok: true;
+      sounds: string[];
+      /** The voice a value with no `s` plays in the scope (superdough's `getDefaultValue("s")`). */
+      defaultSound: string;
+      cps: number;
+      cycles: number;
+    }
   | { ok: false; code: string; message: string; missing: string[] };
 
 export interface SoundCheck {
@@ -95,12 +102,14 @@ export function scopeSpecOf(def: WalkthroughDef, helperSource: string | null): S
 const jsString = (s: string): string => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
 /**
- * The step's code playing only `sound` (superdough's key: `bank_s`, as `soundKeyOf` in packages/strudel/src/preload.ts).
- * `all()` is put first: its transforms apply after the whole code has run, and the code's own last expression stays
- * its result when nothing is labelled.
+ * The step's code playing only `sound`, keyed as superdough keys a value (`bank_s`, as `soundKeyOf` in
+ * packages/strudel/src/preload.ts): a value with no `s` (a bare `note()`) plays `defaultSound`. `all()` is put first:
+ * its transforms apply after the whole code has run, and the code's own last expression stays its result when nothing
+ * is labelled.
  */
-export function isolateSound(code: string, sound: string): string {
-  const key = "(typeof v.bank === 'string' && v.bank.length > 0 ? v.bank + '_' + v.s : v.s)";
+export function isolateSound(code: string, sound: string, defaultSound: string): string {
+  const s = `(v.s === undefined ? ${jsString(defaultSound)} : v.s)`;
+  const key = `(typeof v.bank === 'string' && v.bank.length > 0 ? v.bank + '_' + ${s} : ${s})`;
   return `all((x) => x.filterValues((v) => v != null && typeof v === 'object' && ${key} === ${jsString(sound)}));\n${code}`;
 }
 
@@ -172,7 +181,7 @@ async function checkStep(
   }
   // 4. Each sound it played, alone, is audible.
   for (const sound of rendered.sounds) {
-    const row = await renderer.soundAudible(sound, isolateSound(code, sound), spec, {
+    const row = await renderer.soundAudible(sound, isolateSound(code, sound, rendered.defaultSound), spec, {
       cycles: rendered.cycles,
       cps: rendered.cps,
     });

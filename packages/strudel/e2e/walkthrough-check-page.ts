@@ -22,7 +22,13 @@ async function render(code: string, spec: WalkthroughScopeSpec, cycles: number):
       sampleRate: SAMPLE_RATE,
       timeoutMs: TIMEOUT_MS,
     });
-    return { ok: true, sounds: pcm.sounds ?? [], cps: pcm.cps, cycles: pcm.bars };
+    return {
+      ok: true,
+      sounds: pcm.sounds ?? [],
+      defaultSound: pcm.defaultSound ?? "triangle",
+      cps: pcm.cps,
+      cycles: pcm.bars,
+    };
   } catch (error) {
     if (error instanceof PieceRenderError)
       return { ok: false, code: error.code, message: error.message, missing: [...error.missingSounds] };

@@ -92,6 +92,22 @@ test("a sound that plays at gain 0 is silent", async ({ page }) => {
   expect(report.ok).toBe(false);
 });
 
+test("a bare note() at gain 0 is silent under its default voice while the drums stay audible", async ({
+  page,
+}) => {
+  // No `s`: superdough plays getDefaultValue("s"), `triangle` on Strudel main.
+  const code = 'setcpm(120/4)\ndrums: s("bd*4")\nkeys: note("c3 e3").gain(0)\n';
+  const report = await check(page, await withStep(SAMPLE_WALKTHROUGH, 3, code));
+  expect(linesOf(report, 3)).toEqual(["step 3: silent triangle"]);
+
+  // The same bare note audible: its default voice is checked alone and passes.
+  const audible = await check(
+    page,
+    await withStep(SAMPLE_WALKTHROUGH, 3, 'setcpm(120/4)\ndrums: s("bd*4")\nkeys: note("c3 e3")\n'),
+  );
+  expect(linesOf(audible, 3)).toEqual(['step 3 "A bass line over four bars": ok']);
+});
+
 /** A 50 ms 440 Hz mono WAV (16-bit PCM): the walkthrough pack's one sound. */
 function wav(): Buffer {
   const rate = 22050;
