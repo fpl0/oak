@@ -88,7 +88,7 @@ describe("walkthrough step facts", () => {
     for (const [pattern, name, args] of [
       ["c e", "every", "2, x => x"],
       ["<0 2>", "sub", "1"],
-    ]) {
+    ] as const) {
       test(`${quote}-quoted pattern .${name} stays uncatalogued like a note pattern`, () => {
         const text = `${quote}${pattern}${quote}.${name}(${args})`;
         expect(transpile(text).output).toContain(`m('${pattern}', 0).${name}(`);
