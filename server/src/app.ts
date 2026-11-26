@@ -25,6 +25,7 @@ import { scrapsRoutes } from "./routes/scraps.ts";
 import { songRoutes } from "./routes/songs.ts";
 import { templatesRoutes } from "./routes/templates.ts";
 import { tutorRoutes, tutorTurnRoutes } from "./routes/tutor.ts";
+import { walkthroughsRoutes } from "./routes/walkthroughs.ts";
 import { ladderGenerator, patternStimulus } from "./seams.ts";
 import { anthropicKeyValidator, type KeyValidator, redactSecrets, Secrets } from "./secrets.ts";
 import { apiSecurity, cspOnHtml, hostOnly } from "./security.ts";
@@ -93,6 +94,7 @@ export function buildApp(d: AppDeps): Hono {
   courseRoutes(mount, d);
   practiceRoutes(mount, d);
   libraryRoutes(mount, d);
+  walkthroughsRoutes(mount, d);
   songRoutes(mount, d);
   tutorRoutes(mount, d);
   opsRoutes(mount, d);
