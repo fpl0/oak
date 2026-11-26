@@ -18,13 +18,15 @@ import type { MapLayout } from "../layout.ts";
 import { clampView, type Direction, ensureVisible, fitAll, fitWidth, type View, zoomAt } from "../nav.ts";
 import { type OakMapProps, PANEL_WIDTH } from "../OakMap.tsx";
 import { leafView } from "../state.ts";
-import { layoutIllustratedOak, type TreeLeaf } from "./layout.ts";
-import { treeNeighbour } from "./navigation.ts";
-import { type ReleasedTrack, TreeDrawing } from "./TreeDrawing.tsx";
+import { layoutIllustratedOak, type TreeLeaf, type WalkthroughPosition } from "./layout.ts";
+import { treeFocusNodes, treeNeighbour } from "./navigation.ts";
+import { type ReleasedTrack, TreeDrawing, type WalkthroughMark } from "./TreeDrawing.tsx";
 import "./illustrated.css";
 
 export type IllustratedOakMapProps = Omit<OakMapProps, "layout"> &
   ({ graph: MapGraph; layout?: never } | { layout: MapLayout; graph?: never }) & {
+    walkthroughs?: readonly WalkthroughMark[];
+    onSelectWalkthrough?: (id: string) => void;
     releasedTracks?: readonly ReleasedTrack[];
     onOpenTrack?: (id: string) => void;
     onLeafFocus?: (id: string) => void;
@@ -40,6 +42,7 @@ const ARROWS: Readonly<Record<string, Direction>> = {
   ArrowDown: "down",
 };
 
+const EMPTY_WALKTHROUGHS: readonly WalkthroughMark[] = [];
 const EMPTY_NEW_LEAVES: ReadonlySet<string> = new Set();
 const systemReduced = () =>
   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -61,7 +64,17 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       },
     [props.graph, props.layout],
   );
-  const layout = useMemo(() => layoutIllustratedOak(graph), [graph]);
+  const placed = useMemo(() => layoutIllustratedOak(graph), [graph]);
+  const walkthroughs = props.walkthroughs ?? EMPTY_WALKTHROUGHS;
+  const layout = useMemo(
+    () => ({
+      ...placed,
+      walkthroughs: placed.walkthroughs.filter((slot) => walkthroughs.some((w) => w.id === slot.id)),
+    }),
+    [placed, walkthroughs],
+  );
+  const focusNodes = useMemo(() => treeFocusNodes(layout), [layout]);
+  const focusById = useMemo(() => new Map(focusNodes.map((n) => [n.id, n])), [focusNodes]);
   const theme = useThemeName();
   const preferenceReduced = useReducedMotion();
   const osReduced = useSyncExternalStore(watchSystemMotion, systemReduced, () => false);
@@ -87,8 +100,8 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
   latest.current = props;
 
   useEffect(() => {
-    if (!active || !layout.byId.has(active)) setActive(layout.nodes[0]?.id ?? null);
-  }, [active, layout]);
+    if (!active || !focusById.has(active)) setActive(focusNodes[0]?.id ?? null);
+  }, [active, focusById, focusNodes]);
 
   // Pan updates one SVG transform, at most once per frame. The 180-leaf scene does not re-render on drag.
   const paint = useCallback((next: View) => {
@@ -115,7 +128,7 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
   );
   const reveal = useCallback(
     (id: string) => {
-      const leaf = layout.byId.get(id);
+      const leaf = focusById.get(id);
       if (leaf)
         paint(
           constrain(
@@ -130,18 +143,18 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
           ),
         );
     },
-    [layout, paint, constrain],
+    [focusById, paint, constrain],
   );
   const focusLeaf = useCallback(
     (id: string) => {
-      if (!layout.byId.has(id)) return;
+      if (!focusById.has(id)) return;
       setActive(id);
       reveal(id);
       svg.current
         ?.querySelector<SVGGElement>(`[data-node="${CSS.escape(id)}"]`)
         ?.focus({ preventScroll: true });
     },
-    [layout, reveal],
+    [focusById, reveal],
   );
   const command = useCallback(
     (kind: string, id?: string) => {
@@ -254,10 +267,12 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       if (dir) {
         const to = treeNeighbour(layout, id, dir);
         if (to) focusLeaf(to);
-      } else if (key === "enter" || key === " ") latest.current.onSelect(id);
-      else if (key === "escape") latest.current.onClose();
+      } else if (key === "enter" || key === " ") {
+        if (layout.byId.has(id)) latest.current.onSelect(id);
+        else latest.current.onSelectWalkthrough?.(id);
+      } else if (key === "escape") latest.current.onClose();
       else if (key === "home" || key === "end") {
-        const n = key === "home" ? layout.nodes[0] : layout.nodes.at(-1);
+        const n = key === "home" ? focusNodes[0] : focusNodes.at(-1);
         if (n) focusLeaf(n.id);
       } else if (key === "+" || key === "=") command("zoom-in");
       else if (key === "-" || key === "−") command("zoom-out");
@@ -270,7 +285,7 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       e.preventDefault();
       e.stopPropagation();
     },
-    [layout, focusLeaf, command],
+    [layout, focusNodes, focusLeaf, command],
   );
 
   const targets = useMemo(
@@ -316,6 +331,43 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       </g>
     ),
     [active, targets, props.selectedId, props.panelOpen, props.states, reveal, nodeKey, focusLeaf],
+  );
+
+  const renderWalkthrough = useCallback(
+    (mark: WalkthroughMark, glyph: ReactNode, at: WalkthroughPosition) => (
+      // biome-ignore lint/a11y/useSemanticElements: SVG mark shares the leaves' roving keyboard focus.
+      <g
+        data-node={mark.id}
+        role="button"
+        tabIndex={mark.id === active ? 0 : -1}
+        aria-label={`Walkthrough: ${mark.title}`}
+        aria-pressed={props.selectedId === mark.id && props.panelOpen}
+        transform={`translate(${at.x} ${at.y})`}
+        className="illustrated-leaf"
+        onFocus={() => {
+          setActive(mark.id);
+          reveal(mark.id);
+        }}
+        onKeyDown={(e) => nodeKey(e, mark.id)}
+        onClick={() => {
+          if (!suppressClick.current) {
+            focusLeaf(mark.id);
+            latest.current.onSelectWalkthrough?.(mark.id);
+          }
+        }}
+        onPointerEnter={() => {
+          if (!drag.current?.moved) setHover(mark.id);
+        }}
+        onPointerLeave={() => setHover(null)}
+      >
+        <title>{mark.title}</title>
+        <rect x={-24} y={-24} width={48} height={48} rx={12} fill="transparent" />
+        <rect className="illustrated-focus-gap" x={-24} y={-24} width={48} height={48} rx={12} />
+        <rect className="illustrated-focus oak-focus" x={-24} y={-24} width={48} height={48} rx={12} />
+        {glyph}
+      </g>
+    ),
+    [active, props.selectedId, props.panelOpen, reveal, nodeKey, focusLeaf],
   );
 
   const renderAcorn = useCallback(
@@ -372,6 +424,7 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
   };
   const relatedId = hover ?? (props.panelOpen ? props.selectedId : null);
   const caption = layout.byId.get(hover ?? active ?? "");
+  const walkthroughCaption = walkthroughs.find((w) => w.id === (hover ?? active));
   const progress = caption ? props.unitProgress.get(caption.unit) : undefined;
   const branch = caption ? props.openUnits?.get(caption.unit) : undefined;
   return (
@@ -394,8 +447,9 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       >
         <title>The Oak: your music taking root</title>
         <desc>
-          Arrows move between nearby leaves. Enter opens a leaf. Plus and minus zoom, zero fits, W fits width,
-          N finds what is next. Drag to explore.
+          {layout.walkthroughs.length > 0
+            ? "Arrows move between nearby leaves and walkthroughs. Enter opens a panel. Plus and minus zoom, zero fits, W fits width, N finds what is next. Drag to explore."
+            : "Arrows move between nearby leaves. Enter opens a leaf. Plus and minus zoom, zero fits, W fits width, N finds what is next. Drag to explore."}
         </desc>
         <g ref={scene}>
           <TreeDrawing
@@ -406,6 +460,8 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
             newlyLearned={props.newlyLearned ?? EMPTY_NEW_LEAVES}
             renderLeaf={renderLeaf}
             renderAcorn={renderAcorn}
+            walkthroughs={walkthroughs}
+            renderWalkthrough={renderWalkthrough}
           />
           <g aria-hidden pointerEvents="none" className="illustrated-connections">
             {layout.edges
@@ -429,7 +485,7 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       </svg>
       <div className="illustrated-caption" aria-live="polite" aria-atomic="true">
         <span>
-          {caption?.name ?? "Your music, taking root."}
+          {caption?.name ?? walkthroughCaption?.title ?? "Your music, taking root."}
           {caption && branch && !progress?.current && (progress?.done ?? 0) === 0 ? (
             // An open track unit reads "open", never a count of what is missing (as the unit rows did).
             <>

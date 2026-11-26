@@ -65,3 +65,6 @@ export const OAK_CAPSTONE_UNITS: Readonly<Record<string, string>> = {
   AC1: "A2",
   AC2: "A2",
 };
+
+// Walkthrough attachments are authored after the pilot is ready; never an unlock table.
+export const OAK_WALKTHROUGH_UNITS: Readonly<Record<string, string>> = {};

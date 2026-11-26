@@ -2,8 +2,8 @@
 import type { SkillState } from "@oak/api";
 import { memo, type ReactNode, useId } from "react";
 import { REGION_LABEL } from "../../lib/content-model.ts";
-import { type ThemeName, TREE_LINES } from "../../ui/theme/palette.ts";
-import type { TreeLayout, TreeLeaf } from "./layout.ts";
+import { type ThemeName, TREE_COLOURS, TREE_LINES } from "../../ui/theme/palette.ts";
+import type { TreeLayout, TreeLeaf, WalkthroughPosition } from "./layout.ts";
 import { BUD, leafDescription, leafVisual, OAK_LEAF, TREE_PALETTE } from "./visual.ts";
 
 export interface ReleasedTrack {
@@ -11,7 +11,13 @@ export interface ReleasedTrack {
   capstoneId: string | null;
   title: string;
 }
+export interface WalkthroughMark {
+  id: string;
+  title: string;
+}
 export interface DrawingProps {
+  walkthroughs?: readonly WalkthroughMark[];
+  renderWalkthrough?: (mark: WalkthroughMark, glyph: ReactNode, at: WalkthroughPosition) => ReactNode;
   layout: TreeLayout;
   states: ReadonlyMap<string, SkillState>;
   theme: ThemeName;
@@ -113,6 +119,8 @@ export const TreeDrawing = memo(function TreeDrawing({
   newlyLearned,
   renderLeaf,
   renderAcorn,
+  walkthroughs = [],
+  renderWalkthrough,
   labels = true,
 }: DrawingProps) {
   const p = TREE_PALETTE[theme];
@@ -281,6 +289,33 @@ export const TreeDrawing = memo(function TreeDrawing({
             </g>
           );
         })}
+      {walkthroughs.map((mark) => {
+        const at = layout.walkthroughs.find((slot) => slot.id === mark.id);
+        if (!at) return null;
+        // The same open reel in both themes, using each theme's leaf colour.
+        const glyph = (
+          <g data-glyph="open-reel" fill="none" stroke={TREE_COLOURS[theme].leaf.practising} strokeWidth={2}>
+            <circle r={16} />
+            <circle r={3} />
+            <circle cy={-9} r={4} />
+            <circle cx={-7.8} cy={4.5} r={4} />
+            <circle cx={7.8} cy={4.5} r={4} />
+            <path d="M0 16 H20" strokeLinecap="round" />
+          </g>
+        );
+        return (
+          <g key={mark.id} data-walkthrough={mark.id}>
+            {renderWalkthrough ? (
+              renderWalkthrough(mark, glyph, at)
+            ) : (
+              <g transform={`translate(${at.x} ${at.y})`} aria-label={`Walkthrough: ${mark.title}`}>
+                <title>{mark.title}</title>
+                {glyph}
+              </g>
+            )}
+          </g>
+        );
+      })}
     </>
   );
 });

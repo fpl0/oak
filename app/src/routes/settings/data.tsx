@@ -107,6 +107,10 @@ function DataSettings() {
         title="Back up"
         description="One .oakbackup file with your progress, sketches, tracks and (by default) your audio."
       >
+        <p className="text-sm text-text-2">
+          Walkthrough videos and sound packs are not in backups: <code>bun run walkthrough:fetch</code> gets
+          them again.
+        </p>
         <QueryView query={info} loading={<p className="py-3 text-text-3">Measuring…</p>}>
           {(i) => (
             <>
