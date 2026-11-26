@@ -19,7 +19,7 @@ export const LESSONS_PROPOSALS: readonly ProposalDef[] = [
       {
         find: 'fx: arrange([4, silence], [4, fxBuild], [4, silence]).s("sawtooth").lpf(1200).gain(.4)',
         replace:
-          'fx: arrange([4, silence], [4, fxBuild], [4, silence]).s("sawtooth").lpf(1200).gain(.4)\nperc: arrange([8, silence], [4, s("<cr ~ ~ ~>")])',
+          'fx: arrange([4, silence], [4, fxBuild], [4, silence]).s("sawtooth").lpf(1200).gain(.4)\nperc: arrange([4, silence], [4, silence], [4, s("<cr ~ ~ ~>")])',
       },
     ],
     loop: {
@@ -27,7 +27,7 @@ export const LESSONS_PROPOSALS: readonly ProposalDef[] = [
       bars: 4,
     },
     authorNote:
-      "Adds the exact perc line after fx in the live SONG hook example; the other tracks stay unchanged.",
+      "Adds the perc line after fx in the live SONG hook example; the reviewer's 8 silent bars are written as two 4-bar rests, which sound the same and keep the lesson's 4-bar sections. The other tracks stay unchanged.",
   }),
   defineProposal({
     id: "Lessons.example-hats-alternate",
