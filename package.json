@@ -15,6 +15,7 @@
     "packages/*"
   ],
   "scripts": {
+    "notes": "bun scripts/notes.ts",
     "dev": "bun scripts/content/build.ts && concurrently -k -n srv,web,cnt -c blue,green,magenta \"OAK_DEV=1 bun --watch server/src/main.ts\" \"node node_modules/vite/bin/vite.js --config app/vite.config.ts\" \"bun scripts/content/build.ts --watch\"",
     "dev:server": "OAK_DEV=1 bun --watch server/src/main.ts",
     "dev:web": "node node_modules/vite/bin/vite.js --config app/vite.config.ts",

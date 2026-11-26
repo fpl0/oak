@@ -1,5 +1,5 @@
 // The tools that used to be dev pages, against the real server: Progress › Your sessions (/progress/sessions)
-// over step rows posted through the API and the seeded session telemetry, Settings › Grading reports
+// over step rows posted through the API and the seeded session telemetry, Settings › Notes and reports
 // (/settings/reports) over reports posted through the API (replay, copy as test case, triage), Settings ›
 // Listening pass (/settings/listening: every curated sound and example, verdicts saved on the server), and the
 // dev-only /dev/kit with the Wave 4 and Wave 5 pieces. Screenshots in both themes.
@@ -138,11 +138,11 @@ test("grading reports: replay, copy as test case, triage", async ({ page, contex
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await useUiPrefs(page, { theme: "paper" });
   await page.goto("/settings/reports");
-  await expect(page.getByRole("heading", { level: 2, name: "Grading reports" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 2, name: "Notes and reports" })).toBeVisible({
     timeout: 30_000,
   });
   await expect(
-    page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Grading reports" }),
+    page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Notes and reports" }),
   ).toHaveAttribute("aria-current", "page");
   const cards = page.locator("[data-report]");
   await expect(cards).toHaveCount(2);
@@ -214,7 +214,7 @@ for (const m of SCREENSHOT_MATRIX) {
     await useUiPrefs(page, { theme: m.theme });
     for (const [path, name, heading, level] of [
       ["/progress/sessions", "your-sessions", "Your sessions", 1],
-      ["/settings/reports", "grading-reports", "Grading reports", 2],
+      ["/settings/reports", "grading-reports", "Notes and reports", 2],
       ["/settings/listening", "listening-pass", "Listening pass", 2],
     ] as const) {
       await page.goto(path);

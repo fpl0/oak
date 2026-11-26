@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { useMemo } from "react";
+import { FELT_OFF_KEYS, useFeltOff } from "../../feedback/store.ts";
 import type { Command } from "../../lib/commands.ts";
 import { useCommandSource } from "../../lib/commands.ts";
 import { useContent } from "../../lib/content.ts";
@@ -33,7 +34,7 @@ const SETTINGS_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   keys: ["shortcuts", "keyboard"],
   data: ["reset", "reset progress", "backup", "export", "import", "restore"],
   listening: ["listen", "sounds", "instruments", "examples", "verdict"],
-  reports: ["grading", "report", "problem", "wrong grade", "qa"],
+  reports: ["notes", "felt off", "feedback", "grading", "report", "problem", "wrong grade", "qa"],
   about: ["version", "credits", "licence"],
 };
 
@@ -74,6 +75,15 @@ export function GlobalKeys() {
   const closeMic = () => useShell.getState().closeMic?.();
 
   const bindings: Binding[] = [
+    {
+      id: "felt-off",
+      keys: FELT_OFF_KEYS,
+      scope: "global",
+      group: "Global",
+      description: "Felt off: save a note",
+      allowInInput: true,
+      run: () => useFeltOff.getState().setOpen(true),
+    },
     {
       id: "palette",
       keys: "Mod+K",
@@ -150,6 +160,14 @@ export function GlobalKeys() {
 
   const commands = useMemo<Command[]>(
     () => [
+      {
+        id: "act:felt-off",
+        title: "Felt off: save a note",
+        group: "Actions",
+        shortcut: FELT_OFF_KEYS,
+        keywords: ["notes", "feedback"],
+        run: () => useFeltOff.getState().setOpen(true),
+      },
       {
         // The same as G L: the lesson this tab left open, else Today, which says what is next.
         id: "nav:continue",
