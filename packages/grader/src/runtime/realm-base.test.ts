@@ -81,6 +81,23 @@ describe("setRealmBase", () => {
     expect(runs).toBe(1);
   });
 
+  test("reserved words as property names and object keys are not taken for missing names (review C1)", async () => {
+    const prelude = `const m = new Map([['x', 1]]);
+m.delete('x');
+Promise.resolve().catch(() => {}).finally(() => {});
+const o = { default: 1, new: 2, class: 3 };
+window.reserved = (pat) => pat.fast(o.default + o.new);
+register('acidenv', (x, pat) => pat.lpf(x * 2000));
+setGainCurve(x => x ** 2);
+`;
+    await setRealmBase(prelude);
+    expect(realmBase()).toBe(prelude);
+    const r = await evaluateForGrading('reserved(n("0 2")).s("sawtooth").acidenv(.5)', opts({ prelude }));
+    expect(r.ok && r.events.length).toBe(6);
+    await setRealmBase(null);
+    expect("reserved" in globalThis).toBe(false);
+  });
+
   test("a prelude that throws fails the request and leaves Oak's realm", async () => {
     const before = Object.keys(core.strudelScope).sort();
     const r = await evaluateForGrading(

@@ -136,6 +136,43 @@ describe("enterWalkthroughScope", () => {
     expect(scopeFingerprint()).toBe(before);
   });
 
+  test("overlapping entries run one after the other, and Oak's own .o() is back after both leave (review I1)", async () => {
+    const proto = core.Pattern.prototype as Record<string, unknown>;
+    const oakO = proto.o;
+    expect(typeof oakO).toBe("function");
+    const before = scopeFingerprint();
+    // The first entry's sample map answers slowly, so the second entry starts while the first is still loading.
+    const fastFetch = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    globalThis.fetch = (async (url: string) => {
+      await held;
+      return fastFetch(url);
+    }) as unknown as typeof fetch;
+    const redefineO = (tag: string) =>
+      `register('o', (x, pat) => pat.orbit(x).gain(0.5)); setGainCurve(x => x ** 2); window.${tag} = 1;`;
+    try {
+      const a = enterWalkthroughScope({ ...SPEC, helperSource: redefineO("fromA") });
+      const b = enterWalkthroughScope({ ...SPEC, helperSource: redefineO("fromB") });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      release();
+      const [leaveA, leaveB] = await Promise.all([a, b]);
+      // B entered after A was fully in, and left A first: only B's names are present.
+      expect("fromA" in globalThis).toBe(false);
+      expect((globalThis as Record<string, unknown>).fromB).toBe(1);
+      expect(proto.o).not.toBe(oakO);
+      leaveB();
+      leaveA();
+    } finally {
+      globalThis.fetch = fastFetch;
+    }
+    expect(proto.o).toBe(oakO);
+    expect(webaudio.applyGainCurve(0.5)).toBe(0.5);
+    expect(scopeFingerprint()).toBe(before);
+  });
+
   test("remote URLs are refused: a sample map on another host, and the helper's own samples()", async () => {
     const before = scopeFingerprint();
     await expect(

@@ -75,6 +75,12 @@ export function setWalkthroughPrebake(fn: (() => Promise<unknown>) | null): void
 }
 
 let active: Leave | null = null;
+/**
+ * Entries run one at a time: an entry snapshots, loads and runs the helper with awaits in between, so a second entry
+ * that left the first mid-load would let the first finish into a scope already left, and its curve, defaults and names
+ * would stay in Oak (review I1).
+ */
+let entering: Promise<unknown> = Promise.resolve();
 
 /** The one place a walkthrough's file URL is built: the path as one `encodeURIComponent` segment. */
 export function walkthroughFileUrl(publicRoot: string, path: string): string {
@@ -186,9 +192,16 @@ async function runHelper(source: string, bindings: Record<string, unknown>): Pro
 
 /**
  * Enters a walkthrough's scope on top of Oak's pack (after the adapter's prebake) and returns the way out. Leaving is
- * idempotent; entering another scope first leaves this one. A failure while entering leaves nothing behind.
+ * idempotent; entering another scope first leaves this one. Entries are serialized: one that starts while another is
+ * entering waits for it, then leaves it. A failure while entering leaves nothing behind.
  */
-export async function enterWalkthroughScope(spec: WalkthroughScopeSpec): Promise<Leave> {
+export function enterWalkthroughScope(spec: WalkthroughScopeSpec): Promise<Leave> {
+  const run = entering.then(() => enterNow(spec));
+  entering = run.catch(() => undefined);
+  return run;
+}
+
+async function enterNow(spec: WalkthroughScopeSpec): Promise<Leave> {
   if (prebakeHook) await prebakeHook();
   active?.();
 

@@ -12,6 +12,7 @@
 // (`@oak/grader/testing`) are not affected by the shims.
 import type { ToolEntry } from "@oak/content-kit";
 import { parseProgram, walk } from "../lint/ast.ts";
+import { isReference } from "../lint/safety.ts";
 import type { GraderInit, GraderReady } from "../types.ts";
 import { installConsoleCapture, safeConsole } from "./console.ts";
 import { installFuel } from "./fuel.ts";
@@ -368,22 +369,33 @@ function inert(): unknown {
   return self;
 }
 
-/** Names the transpiled prelude reads that the realm does not have: audio-only (superdough) or host functions. */
+/**
+ * Names the transpiled prelude reads that the realm does not have: audio-only (superdough) or host functions. Only
+ * identifiers in reference position count (not `m.delete`, `{ default: 1 }` or a label), and never a reserved word.
+ */
 function missingNames(transpiled: string): string[] {
   const parsed = parseProgram(`(async()=>{${transpiled}})`);
   if (!parsed.ok) return [];
   const names = new Set<string>();
-  walk(parsed.ast, (n) => {
-    if (n.type === "Identifier" && typeof n.name === "string") names.add(n.name);
+  walk(parsed.ast, (n, ancestors) => {
+    const parent = ancestors[ancestors.length - 1];
+    const classField = parent?.type === "PropertyDefinition" && parent.key === n && !parent.computed;
+    if (n.type === "Identifier" && typeof n.name === "string" && !classField && isReference(n, parent))
+      names.add(n.name);
     return undefined;
   });
-  return [...names].filter((n) => !NOT_PARAMS.has(n) && !(n in globalThis));
+  return [...names].filter((n) => IDENTIFIER.test(n) && !NOT_PARAMS.has(n) && !(n in globalThis));
 }
-/** Never a parameter: `window` is bound already; the rest are illegal as strict-mode parameter names. */
+/**
+ * Never a parameter: `window` is bound already; the rest are ES reserved words (strict mode included) and the names
+ * strict mode refuses as parameters.
+ */
 const NOT_PARAMS = new Set(
-  "window eval arguments let static yield await implements interface package private protected public".split(
-    " ",
-  ),
+  (
+    "window eval arguments break case catch class const continue debugger default delete do else enum export " +
+    "extends false finally for function if import in instanceof new null return super switch this throw true try " +
+    "typeof var void while with yield let static implements interface package private protected public await"
+  ).split(" "),
 );
 
 /**
