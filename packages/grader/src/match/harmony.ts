@@ -17,7 +17,7 @@ import {
   triadCore,
 } from "@oak/theory";
 import type { ChordSlot } from "../analyze/chords.ts";
-import { chordSlots, romanShown, romanText, slotLabel } from "../analyze/chords.ts";
+import { chordSlots, romanShown } from "../analyze/chords.ts";
 import { locAt, mod12, num, pitched, simultaneities, sounding } from "../analyze/events.ts";
 import { keyOf } from "../analyze/key.ts";
 import { selectTrack, selectTracks, tracksOfRole } from "../analyze/tracks.ts";
@@ -544,10 +544,6 @@ function namedTransposition(
   return r;
 }
 const pcOfName = (name: string): number => mod12((noteToMidi(`${name}4`) ?? 60) - 60);
-
-/** Label for messages and the analysis summary: "Am" plus its numeral. */
-export const slotText = (s: ChordSlot, key: KeySpec | null): string =>
-  key && s.chord ? `${slotLabel(s)} (${romanText(romanOf(s.chord, key))})` : slotLabel(s);
 
 const PUSH_WORD: Record<8 | 16, string> = { 8: "an eighth note", 16: "a sixteenth note" };
 /**

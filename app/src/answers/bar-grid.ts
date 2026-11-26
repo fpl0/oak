@@ -22,8 +22,6 @@ const MINOR_SEVENTHS: ChordQuality[] = ["m7", "m7b5", "maj7", "m7", "m7", "maj7"
 const HARMONIC_TRIADS: ChordQuality[] = ["min", "dim", "maj", "min", "maj", "maj", "dim"];
 const HARMONIC_SEVENTHS: ChordQuality[] = ["m7", "m7b5", "maj7", "m7", "7", "maj7", "dim7"];
 
-const SEVENTH_QUALITIES = new Set<ChordQuality>(["maj7", "7", "m7", "m7b5", "dim7", "mMaj7"]);
-
 /** The quality the key puts on a degree, as a triad or a seventh. Flat degrees borrow as major chords. */
 export function diatonicQuality(
   degree: number,
@@ -189,11 +187,6 @@ export function barRows(bars: number, perRow: number): number[][] {
   for (let b = 1; b <= bars; b += per)
     rows.push(Array.from({ length: Math.min(per, bars - b + 1) }, (_, i) => b + i));
   return rows;
-}
-
-/** True for a seventh quality (the palette shows a seventh glyph for it). */
-export function isSeventh(q: ChordQuality): boolean {
-  return SEVENTH_QUALITIES.has(q);
 }
 
 /** Puts an entry in a bar, skipping given bars, and returns the next bar to fill (or null when full). */

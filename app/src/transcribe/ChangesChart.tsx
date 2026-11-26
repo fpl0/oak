@@ -4,16 +4,13 @@
 // says, bar by bar, laid out by @oak/notation's `chartLayout`, and the learner writes the line in the editor.
 import type { ChordQuality, KeySpec, MeterId } from "@oak/content-kit";
 import { type ChordSymbolStyle, chartLayout } from "@oak/notation";
-import { JAZZ_QUALITIES, METERS } from "@oak/theory";
+import { METERS } from "@oak/theory";
 import { clsx } from "clsx";
 import { AnswerEnvProvider } from "../answers/env.tsx";
 import { answerWidgetFor } from "../answers/registry.tsx";
 import type { AnswerFeedback, AnswerSpecOf } from "../answers/types.ts";
 import { chartSymbolText } from "./jazz-chart.ts";
 import type { BarMark } from "./song.ts";
-
-/** Wave 7: the palette of a jazz chart — the triads and every quality the jazz track reads (∆7, ø7, 13, 7♭9, alt …). */
-export const JAZZ_CHART_QUALITIES: readonly ChordQuality[] = ["maj", "min", ...JAZZ_QUALITIES];
 
 /** The bar-grid answer the chart uses: code-spelled symbols, triads and dominant sevenths. */
 export function chartSpec(

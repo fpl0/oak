@@ -2,16 +2,7 @@
 import { type Degree, type KeySpec, MINOR_OPTIONS, MODE_OPTIONS, type ScaleMode } from "@oak/content-kit";
 import { buildPiece } from "../build.ts";
 import { gradeAnswer, normalizeAnswerText, splitTyped } from "../grade.ts";
-import {
-  allKeys,
-  keyAccidentals,
-  keysFor,
-  mod,
-  parsePc,
-  type RnChord,
-  scaleNames,
-  tonicMidi,
-} from "../kernel.ts";
+import { allKeys, keyAccidentals, keysFor, mod, parsePc, type RnChord, scaleNames } from "../kernel.ts";
 import { rn, voiceProgression } from "../music.ts";
 import { line } from "../pat.ts";
 import {
@@ -402,5 +393,5 @@ function enharmonicTwins(mode: ScaleMode): KeySpec[] {
   const tonics = ["F#", "Gb", "C#", "Db", "B", "Cb", "D#", "Eb", "A#", "Bb", "G#", "Ab"];
   return tonics.map((tonic) => ({ tonic, mode }));
 }
-export const _key = { tonicMidi, scaleNames };
+
 export type { Degree };

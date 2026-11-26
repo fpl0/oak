@@ -6,7 +6,6 @@ import type { MapEdge } from "../layout.ts";
 import { overlaps } from "../layout.ts";
 
 export const TREE_SIZE = { width: 1600, height: 1000 } as const;
-export const GROUND_Y = 700;
 export interface TreeLeaf extends MapNode {
   x: number;
   y: number;

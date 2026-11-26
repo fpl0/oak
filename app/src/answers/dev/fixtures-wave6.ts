@@ -17,7 +17,6 @@ const fx = <K extends AnswerKind>(f: Fixture<K>): Fixture => f as unknown as Fix
 const C_MAJOR: KeySpec = { tonic: "C", mode: "major" };
 const G_MAJOR: KeySpec = { tonic: "G", mode: "major" };
 const D_MAJOR: KeySpec = { tonic: "D", mode: "major" };
-const A_MINOR: KeySpec = { tonic: "A", mode: "minor" };
 export const G_MIXOLYDIAN: KeySpec = { tonic: "G", mode: "mixolydian" };
 
 const LENSES_ON = { degrees: true, solfege: true, noteNames: false } as const;
@@ -499,4 +498,4 @@ export const WAVE6_FIXTURES: Fixture[] = [
   }),
 ];
 
-export { A_MINOR as W6_A_MINOR, C_MAJOR as W6_C_MAJOR, D_MAJOR as W6_D_MAJOR, G_MAJOR as W6_G_MAJOR };
+export { C_MAJOR as W6_C_MAJOR, G_MAJOR as W6_G_MAJOR };

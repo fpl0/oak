@@ -5,7 +5,7 @@
 import type { AllEx, Exercise, Trial } from "@oak/api";
 import { incompleteReason } from "../answers/response.ts";
 import type { AnswerValue } from "../answers/types.ts";
-import { answerSpecOf, givenStart, withTrialOptions } from "./model.ts";
+import { answerSpecOf, withTrialOptions } from "./model.ts";
 
 type Part = Exclude<Exercise, AllEx>;
 
@@ -29,11 +29,6 @@ export function checkReason(
   } catch {
     return null;
   }
-}
-
-/** A chart's opening value (its given bars filled), else `undefined`: what "not begun" compares with. */
-export function openingValue(ex: Part): string[] | null {
-  return givenStart(ex, answerSpecOf(ex));
 }
 
 /** The first part of an `all` step that still has an empty slot, as "Part 2: Bar 3 is still empty." */

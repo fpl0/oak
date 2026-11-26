@@ -23,8 +23,6 @@ export const LISTEN_THROUGH: Readonly<Record<ListenThroughMode, Readonly<ListenT
   quiet: { lowpassHz: null, highpassHz: null, gainDb: -24 },
 };
 
-export const LISTEN_THROUGH_MODES = Object.keys(LISTEN_THROUGH) as ListenThroughMode[];
-
 export interface ListenStage {
   readonly input: AudioNode;
   readonly output: AudioNode;

@@ -56,7 +56,6 @@ export const SETTINGS_SECTIONS = [
   { id: "reports", label: "Grading reports" },
   { id: "about", label: "About" },
 ] as const;
-export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 /** Sets the top-bar and document title while the page is mounted. */
 export function usePageTitle(title: string): void {

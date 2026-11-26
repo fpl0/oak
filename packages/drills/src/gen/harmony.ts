@@ -15,12 +15,11 @@ import {
   rnRoot,
   rnRootPc,
   spellMidi,
-  stepForDegree,
   stepToMidi,
   tonicMidi,
 } from "../kernel.ts";
 import { above, closeVoices, rn, spellVoiced, type Voiced, voiceProgression } from "../music.ts";
-import { atom, chordOf, line, type Node, rest, seq } from "../pat.ts";
+import { atom, chordOf, line, type Node, seq } from "../pat.ts";
 import {
   CTX,
   contextOpen,
@@ -35,7 +34,7 @@ import {
   silentTrial,
   trialOf,
 } from "./common.ts";
-import { pickOctave, stepTrack, voicedNode } from "./keyed.ts";
+import { stepTrack, voicedNode } from "./keyed.ts";
 
 // --- Roman numerals relative to the key's own scale ----------------------------------------------
 
@@ -885,5 +884,4 @@ export const iiV: Generator = {
   },
 };
 
-export const _harmony = { stepForDegree, rnRootPc, MODE_STEPS, rest, pickOctave, tonicMidi };
 export type { Answer };

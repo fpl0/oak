@@ -10,12 +10,10 @@ import { Disc3, Sprout } from "lucide-react";
 import { TrackCover } from "../../album/TrackCover.tsx";
 import { useContent } from "../../lib/content.ts";
 import { useAlbum, useBootstrap, useCourseProgress, useNextUnlocks, useSketches } from "../../lib/queries.ts";
-import { useUnlockedSet } from "../../lib/unlocked.ts";
 import { useMediaQuery } from "../../lib/use-media.ts";
 import { OakGlance as MapGlance } from "../../map/index.ts";
 import { takeStepsOf } from "../../song/AlbumSongs.tsx";
 import { useUnitSongs } from "../../song/hooks.ts";
-import { Markdown } from "../../tutor/Markdown.tsx";
 import { AcornIcon, LeafIcon, RingIcon } from "../../ui/icons/index.tsx";
 import { Card, Skeleton } from "../../ui/kit/basics.tsx";
 import { capstoneDayTitle } from "../capstone-day.ts";
@@ -237,33 +235,6 @@ export function LastSketchCard() {
       ) : (
         <p className="text-sm text-text-2">Your sketchbook fills up one session at a time.</p>
       )}
-    </Card>
-  );
-}
-
-/** The note's thread on Today: a general one (its chips name what they name; no workbench to point into). */
-const TODAY_THREAD = { subjectKind: "general", subjectId: "today" } as const;
-
-/**
- * Claude's latest note, in the tutor's own markup: its music tokens (`[[deg:1]]`, `[[bars:3]]`) become the chips
- * the tutor panel shows (Wave 7 review: they were printed raw on Today, "steps up to [[deg:4]] in [[bars:3]]").
- */
-export function TutorNoteCard({ note }: { note: string }) {
-  const content = useContent();
-  const { unlocked } = useUnlockedSet();
-  return (
-    <Card className="p-4 text-text-2" data-testid="tutor-note">
-      <h2 className="mb-1 font-sans text-sm font-semibold text-text-2">Claude's note</h2>
-      <Markdown
-        text={note}
-        thread={TODAY_THREAD}
-        ctx={{
-          terms: content.data?.terms ?? [],
-          introduced: null,
-          tools: content.data?.toolbox ?? [],
-          unlocked: unlocked as ReadonlySet<string>,
-        }}
-      />
     </Card>
   );
 }

@@ -16,7 +16,6 @@ import { keyText, pickupChip, pickupText, type SongGiven, type SpanStatus, songT
 export const STANDARD_STAGES = ["form", "bass", "changes", "melody"] as const;
 export type StandardStage = (typeof STANDARD_STAGES)[number];
 export type StandardCodeStage = Exclude<StandardStage, "form">;
-export const STANDARD_CODE_STAGES: readonly StandardCodeStage[] = ["bass", "changes", "melody"];
 
 export const isStandardLevel = (level: number | null | undefined): level is 8 => level === 8;
 

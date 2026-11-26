@@ -845,14 +845,3 @@ export const AC2_REVIEW: CapstoneReview = {
   linerNote:
     "A neo-soul ballad in D: rootless rhodes chords leaning 20 ms behind a swung hi-hat, under a vibraphone tune.",
 };
-
-export const W7_CAPSTONES = [
-  { id: "JC1", source: JC1_SOURCE, review: JC1_REVIEW },
-  { id: "JC2", source: JC2_SOURCE, review: JC2_REVIEW },
-  { id: "JC3", source: JC3_SOURCE, review: JC3_REVIEW },
-  { id: "JC4", source: JC4_SOURCE, review: JC4_REVIEW },
-  { id: "RC1", source: RC1_SOURCE, review: RC1_REVIEW },
-  { id: "RC2", source: RC2_SOURCE, review: RC2_REVIEW },
-  { id: "AC1", source: AC1_SOURCE, review: AC1_REVIEW },
-  { id: "AC2", source: AC2_SOURCE, review: AC2_REVIEW },
-] as const;

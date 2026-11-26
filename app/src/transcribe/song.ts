@@ -217,8 +217,6 @@ export function songTitleText(g: Pick<SongGiven, "title" | "year">): string {
 
 /** Timeline cycle of a 1-based bar: with a pickup, cycle 0 is the pickup bar and bar n is cycle n. */
 export const cycleOfBar = (bar: number, pickup: boolean): number => (pickup ? bar : bar - 1);
-/** 1-based bar of a timeline cycle (0 = the pickup bar when there is one). */
-export const barOfCycle = (cycle: number, pickup: boolean): number => (pickup ? cycle : cycle + 1);
 
 /**
  * The loop (in timeline cycles) of a phrase or line: its bars, and in a song with a pickup the bar before it too,

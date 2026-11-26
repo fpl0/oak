@@ -16,9 +16,6 @@ import {
 export type { DegreeStyle, Swatch, ThemeName };
 export { degreeStyle };
 
-/** Layers and drums, never pitches. */
-export const PART_COLORS = PARTS_PALETTE;
-
 /** Colour of degree `num` (1–7) in a theme; anything else is the neutral swatch. */
 export function degreeSwatch(num: number | null, theme: ThemeName = "paper"): Swatch {
   if (num === null || !Number.isInteger(num) || num < 1 || num > 7) return NEUTRAL[theme];

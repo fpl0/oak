@@ -106,12 +106,6 @@ export function keyAccidentals(key: KeySpec): number {
   const p = parsePc(key.tonic);
   return (MAJOR_SIGNATURE[p.letter] as number) + 7 * p.alt + MODE_SIGNATURE_SHIFT[key.mode];
 }
-/** The sharps or flats of a signature in order: 2 → ["F#", "C#"], −3 → ["Bb", "Eb", "Ab"]. */
-export function signatureNotes(accidentals: number): string[] {
-  const sharps = ["F#", "C#", "G#", "D#", "A#", "E#", "B#"];
-  const flats = ["Bb", "Eb", "Ab", "Db", "Gb", "Cb", "Fb"];
-  return accidentals >= 0 ? sharps.slice(0, accidentals) : flats.slice(0, -accidentals);
-}
 
 /** `.scale()` argument: "C4:major", "A3:harmonic:minor" (STYLE §3). */
 export function scaleArg(key: KeySpec, octave: number): string {
@@ -180,7 +174,6 @@ export function keysFor(pool: KeyPool, mode: ScaleMode): KeySpec[] {
 }
 export const sameKey = (a: KeySpec | undefined, b: KeySpec | undefined): boolean =>
   a !== undefined && b !== undefined && parsePc(a.tonic).pc === parsePc(b.tonic).pc && a.mode === b.mode;
-export const keyLabel = (key: KeySpec): string => `${key.tonic} ${key.mode}`;
 
 // --- degrees ------------------------------------------------------------------------------------
 
@@ -285,14 +278,6 @@ export function spellAs(midi: number, pc: string): Spelled {
 
 // --- intervals ----------------------------------------------------------------------------------
 
-const SIMPLE_INTERVALS = ["P1", "m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8"];
-/** The usual name of an interval of 0 to 12 semitones (the tritone is "TT"); larger ones are compound: "M9". */
-export function intervalOfSemis(semitones: number): string {
-  const s = Math.abs(semitones);
-  if (s <= 12) return SIMPLE_INTERVALS[s] as string;
-  const simple = SIMPLE_INTERVALS[s - 12] as string;
-  return simple === "TT" ? "A11" : `${simple[0]}${Number(simple.slice(1)) + 7}`;
-}
 /** Interval name from spelled notes: letters give the number, semitones the quality ("A4", "d5", "m3"). */
 export function intervalName(low: Spelled, high: Spelled): string {
   const span = letterIndex(high.letter) + 7 * high.oct - (letterIndex(low.letter) + 7 * low.oct);

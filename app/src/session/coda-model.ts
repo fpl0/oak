@@ -7,7 +7,6 @@ import type {
   CanDoEntry,
   GymPlan,
   NextUnlock,
-  SessionPlan,
   SessionSummary,
   SkillState,
   Unlock,
@@ -167,20 +166,6 @@ export function gymNextLabel(
 /** Whether the Coda asks for the listening note by itself (contracts §10.10). */
 export function autoListen(policy: SessionSummary["listeningNote"], sketchId: string | null): boolean {
   return policy === "auto" && sketchId !== null;
-}
-
-/** Map item kind of a plan's main item, for the Coda's "next" copy. */
-export function nextKindLabel(plan: Pick<SessionPlan, "kind">): string {
-  switch (plan.kind) {
-    case "checkpoint":
-      return "Checkpoint";
-    case "capstone":
-      return "Capstone";
-    case "gym":
-      return "Transcription Gym";
-    default:
-      return "Lesson";
-  }
 }
 
 // --- Wave 4: a capstone release and the ladder in the Coda ------------------------------------------------------
@@ -431,12 +416,4 @@ export function canNowLines(
 export function canDoBelow(changes: readonly CanDoChange[], said: readonly CanNowLine[]): CanDoChange[] {
   const ids = new Set(said.map((s) => s.candoId));
   return changes.filter((c) => !(ids.has(c.candoId) && c.from === null));
-}
-
-/**
- * Tomorrow's preview when a transcription slot comes first and CF-T holds it (cft-day.ts `cftNextLabel`): the same
- * shape as the gym's line, "Next time: your standard, session 2 of 4: changes. Then U15.L04 …".
- */
-export function slotNextLabel(gymLabel: string | null, cftLabel: string | null): string | null {
-  return cftLabel ?? gymLabel;
 }

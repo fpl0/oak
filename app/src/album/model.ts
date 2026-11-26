@@ -51,8 +51,6 @@ export function trackFamilyOf(capstoneId: string): "jazz" | "rhythm" | "sound" |
   return null;
 }
 
-export const TRACK_FAMILY_LABEL = { jazz: "Jazz", rhythm: "Rhythm", sound: "Sound" } as const;
-
 /**
  * Side B's running order (wave7.md §5.5: numbered in release order): the released tracks in the order they were
  * released, then the capstones still to come in the course's order.

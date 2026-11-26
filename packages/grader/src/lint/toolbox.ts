@@ -4,7 +4,7 @@
 //
 // A row's `matches` wins; without it the names are derived from the ID and the code form, so a table
 // written straight from contracts §3.2 works without annotations.
-import type { ToolEntry, UnlockableId } from "@oak/content-kit";
+import type { ToolEntry } from "@oak/content-kit";
 import { MINI_OP_SYMBOLS, MINI_OPS, type MiniOp } from "./mini.ts";
 
 export interface ToolIndex {
@@ -174,5 +174,3 @@ export function unlockIds(entry: ToolEntry | undefined): string {
   const at = entry.unlock.at;
   return Array.isArray(at) ? at.join(" or ") : at;
 }
-
-export type UsedId = UnlockableId;

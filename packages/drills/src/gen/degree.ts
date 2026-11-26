@@ -7,7 +7,6 @@ import { buildPiece } from "../build.ts";
 import { gradeAnswer, gradeSungTrial } from "../grade.ts";
 import {
   degreeSemis,
-  keysFor,
   MODE_STEPS,
   SYLLABLES,
   scaleArg,
@@ -498,5 +497,5 @@ function pickKeyFrom(ctx: GenCtx, tonics: string[], mode: ScaleMode): KeySpec {
   const fresh = tonics.filter((t) => t !== prev?.tonic);
   return { tonic: ctx.rng.pick(fresh.length > 0 ? fresh : tonics), mode };
 }
-export const _keysFor = keysFor;
+
 export { degreeCategory };

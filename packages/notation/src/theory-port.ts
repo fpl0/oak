@@ -62,9 +62,6 @@ export function guideTonePcs(symbol: string): { third: number | null; seventh: n
 export function keyFromScaleCtx(scaleCtx: string): KeySpec | null {
   return theory.keyFromScaleCtx(scaleCtx);
 }
-export function parseChord(symbol: string): ChordId | null {
-  return theory.parseChordSymbol(symbol);
-}
 /** A chord symbol (slash chords too: `G/B`, `Bb/D`) as the chord its notes are spelled from. */
 export function chordForSpelling(symbol: string): ChordId | null {
   return theory.parseChordWithBass(symbol);

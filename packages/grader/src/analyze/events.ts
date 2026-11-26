@@ -2,11 +2,10 @@
 // lines, sounding notes, bar positions for diagnostics. Everything here is pure and works on `NEvent`s.
 import type { DrumRole, Loc, MeterId, NEvent, PickupSpec, Rat } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
-import { barPosition, METERS } from "@oak/theory";
+import { barPosition } from "@oak/theory";
 
 export const num = (r: Rat): number => r[0] / r[1];
 export const ratKey = (r: Rat): string => `${r[0]}/${r[1]}`;
-export const cmpRat = (a: Rat, b: Rat): number => R.cmp(a, b);
 
 /** Nearest rational to `x` with a denominator of at most `maxDen` (continued fractions). `0.3333…` → 1/3. */
 export function toRat(x: number, maxDen = 1000): Rat {
@@ -37,10 +36,7 @@ export function sortEvents<T extends NEvent>(events: readonly T[]): T[] {
 
 export const pitched = (events: readonly NEvent[]): (NEvent & { midi: number })[] =>
   events.filter((e): e is NEvent & { midi: number } => e.midi !== null);
-export const drums = (events: readonly NEvent[]): NEvent[] => events.filter((e) => e.drum !== undefined);
 
-/** The 0-based cycle an event starts in. */
-export const cycleOf = (e: Pick<NEvent, "onset">): number => R.floor(e.onset);
 /** Events with an onset in cycles [from, to). */
 export function inCycles<T extends NEvent>(events: readonly T[], from: number, to: number): T[] {
   return events.filter((e) => {
@@ -94,13 +90,6 @@ export function skyline(events: readonly NEvent[]): (NEvent & { midi: number })[
       s.events.reduce((hi, e) => ((e.midi ?? -1) > (hi.midi ?? -1) ? e : hi)) as NEvent & { midi: number },
   );
 }
-/** Lowest pitched event per onset. */
-export function bassline(events: readonly NEvent[]): (NEvent & { midi: number })[] {
-  return simultaneities(events).map(
-    (s) =>
-      s.events.reduce((lo, e) => ((e.midi ?? 999) < (lo.midi ?? 999) ? e : lo)) as NEvent & { midi: number },
-  );
-}
 /** Pitched events sounding at `at` (onset ≤ at < onset + dur). */
 export function sounding(events: readonly NEvent[], at: Rat): (NEvent & { midi: number })[] {
   return pitched(events).filter((e) => R.lte(e.onset, at) && R.lt(at, R.add(e.onset, e.dur)));
@@ -138,20 +127,6 @@ export function locOf(e: NEvent, ctx: PosContext, extra: Partial<Loc> = {}): Loc
   });
 }
 
-/** One tempo unit (the "beat" BPM counts) in cycles. */
-export function beatLen(meter: MeterId): Rat {
-  return rat(1, METERS[meter].unitsPerBar);
-}
-/** One eighth note in cycles: quarter meters have 2 per tempo unit, dotted-quarter meters 3, eighth meters 1. */
-export function eighthLen(meter: MeterId): Rat {
-  const m = METERS[meter];
-  const perUnit = m.tempoUnit === "quarter" ? 2 : m.tempoUnit === "dottedQuarter" ? 3 : 1;
-  return rat(1, m.unitsPerBar * perUnit);
-}
-
-/** Position of an onset inside its bar, in [0, 1). */
-export const inBar = (onset: Rat): Rat => R.frac(onset);
-
 export function median(xs: readonly number[]): number {
   if (xs.length === 0) return Number.NaN;
   const s = [...xs].sort((a, b) => a - b);
@@ -176,5 +151,4 @@ export function modeOf<T>(xs: readonly T[]): T | undefined {
   }
   return best;
 }
-export const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
 export const mod12 = (x: number): number => ((Math.round(x) % 12) + 12) % 12;

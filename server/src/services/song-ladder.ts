@@ -9,8 +9,6 @@ import type { RepertoireMeta } from "../content/types.ts";
 
 export type SongLevel = 5 | 6;
 export type SongStage = "bass" | "changes" | "melody";
-/** L6 stages in the order they open (contracts §6.6 X2). */
-export const SONG_STAGES: readonly SongStage[] = ["bass", "changes", "melody"];
 /** The verifier marker of a key no human has checked yet (content/repertoire/fragment.ts). */
 const PENDING = /^pending\b/i;
 

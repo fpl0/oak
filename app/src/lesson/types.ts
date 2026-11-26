@@ -63,11 +63,6 @@ export interface ExerciseRendererProps<K extends ExerciseKind = ExerciseKind>
 }
 export type ExerciseRenderer<K extends ExerciseKind = ExerciseKind> = ComponentType<ExerciseRendererProps<K>>;
 
-/** Steps without an exercise (`see`, `concept`, `reflect`) render prose and a Continue. */
-export interface ProseStepProps extends StepHostProps {
-  onContinue(): void;
-}
-
 /**
  * The renderer registry the lesson engineer implements in `app/src/lesson/renderers.tsx`:
  * `export const rendererFor: RendererFor = (kind) => …`. `null` means "not implemented in this wave", and the

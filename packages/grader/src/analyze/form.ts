@@ -1,7 +1,7 @@
 // Form, energy, contrast and register (exercises §3.7; contracts §5.6 `contrast`).
-import type { NEvent, Rat } from "@oak/content-kit";
+import type { NEvent } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
-import { mean, mod12, num, pitched, sounding } from "./events.ts";
+import { mean, mod12, num, pitched } from "./events.ts";
 
 const inBars = (events: readonly NEvent[], from: number, to: number): NEvent[] =>
   events.filter((e) => {
@@ -41,16 +41,6 @@ export function energyCurve(byTrack: Record<string, readonly NEvent[]>, bars: nu
   );
 }
 
-/** |mean energy of A − mean energy of B| for two bar spans `[from, to)`. */
-export function sectionContrast(
-  curve: readonly number[],
-  a: readonly [number, number],
-  b: readonly [number, number],
-): number {
-  const m = (span: readonly [number, number]): number => mean(curve.slice(span[0], span[1]));
-  return Math.abs(m(a) - m(b));
-}
-
 export interface SpanStats {
   /** Mean MIDI of the melody (skyline) notes; NaN without pitch. */
   meanPitch: number;
@@ -74,20 +64,6 @@ export function spanStats(
     low: ms.length === 0 ? null : Math.min(...ms),
     high: ms.length === 0 ? null : Math.max(...ms),
   };
-}
-
-/** Gap in semitones between the highest note of `low` and the lowest of `high`, and how much of the time they overlap. */
-export function registerSeparation(
-  low: readonly NEvent[],
-  high: readonly NEvent[],
-): { gap: number; overlapRatio: number } {
-  const lo = pitched(low);
-  const hi = pitched(high);
-  if (lo.length === 0 || hi.length === 0) return { gap: 0, overlapRatio: 0 };
-  const gap = Math.min(...hi.map((e) => e.midi)) - Math.max(...lo.map((e) => e.midi));
-  let overlap = 0;
-  for (const h of hi) if (sounding(lo, h.onset).some((l) => l.midi >= h.midi)) overlap++;
-  return { gap, overlapRatio: overlap / hi.length };
 }
 
 export const durationSec = (bars: number, cps: number): number => (cps > 0 ? bars / cps : 0);
@@ -196,8 +172,3 @@ export function formMatches(pattern: string, sections: readonly { label: string;
   }
   return letters.length === p.length;
 }
-
-export const spanOf = (from: number, to: number): [Rat, Rat] => [
-  [from, 1],
-  [to, 1],
-];

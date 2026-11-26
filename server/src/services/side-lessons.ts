@@ -20,13 +20,6 @@ export const SIDE_LESSON_OFFERS: Readonly<Record<string, string>> = {
   "A1.L04": "Put your loop in a room: reverb, echoes in time, and a space for each part.",
 };
 
-/** Whether a lesson ID is one of the optional side lessons (the syllabus marks them `side`). */
-export function isSideLesson(content: ServiceContext["content"], id: string): boolean {
-  const meta = content.lessonSite(id)?.meta;
-  if (meta !== undefined) return meta.side === true;
-  return (SIDE_LESSON_IDS as readonly string[]).includes(id);
-}
-
 /** Plan kinds a side lesson may be offered beside (never a checkpoint, capstone or Light day). */
 const OFFER_KINDS: readonly SessionPlan["kind"][] = ["lesson", "gym", "review"];
 

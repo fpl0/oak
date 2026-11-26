@@ -79,12 +79,6 @@ export function rhythmContext(ctx: NoteListContext, palette: RhythmPalette): Not
  * tool is also a toggle button in the palette row, in this order.
  */
 export const RHYTHM_KEYS = { tie: "t", dot: ".", triplet: ";" } as const;
-export type RhythmToolId = keyof typeof RHYTHM_KEYS;
-export const RHYTHM_TOOL_LABELS: Readonly<Record<RhythmToolId, string>> = {
-  tie: "Tie",
-  dot: "Dot",
-  triplet: "Triplet",
-};
 
 /** The rhythm edits beyond `@oak/notation` `StaffEdit` (which already inserts, resizes and rests). */
 export type RhythmEdit =
@@ -623,13 +617,6 @@ function headPiece(score: Score, eventId: string): { dur: Rat; tied: boolean } |
           if (it.kind !== "rest" && !it.tieFromPrev && it.eventIds.includes(eventId))
             return { dur: it.dur, tied: it.tieToNext };
   return null;
-}
-
-/** True when the event is written as tied pieces. */
-export function isTied(value: string, eventId: string, ctx: NoteListContext): boolean {
-  const events = eventsOf(value, ctx);
-  const score = events ? scoreOf(events, ctx) : null;
-  return score ? headPiece(score, eventId)?.tied === true : false;
 }
 
 // --- keys -------------------------------------------------------------------------------------------

@@ -15,7 +15,7 @@ import {
   type ScaleMode,
 } from "@oak/content-kit";
 import { type AudioPlan, type DrillTrialResult, eventsToAudioPlan, parseMiniCode } from "@oak/drills";
-import { bluesKey, degreeSemitones, labelPitch, romanText, syllableOf } from "@oak/theory";
+import { bluesKey, degreeSemitones, labelPitch, romanText } from "@oak/theory";
 import { rnDisplay } from "../answers/keys.ts";
 import type { AnswerSpec } from "../answers/types.ts";
 import { bassDegreeOf, chordSlotsOf, isBassTrial, tonicNear } from "./harmony.ts";
@@ -27,7 +27,6 @@ const keyOf = (trial: Trial<unknown>): KeySpec | null => {
 };
 const cueBarsOf = (trial: Trial<unknown>): number => Math.max(0, Number(trial.params.cueBars ?? 0));
 const barsOf = (trial: Trial<unknown>): number => Math.max(1, Number(trial.params.bars ?? 1));
-const flat = (s: string): string => s.replace(/b(?=\d)/g, "♭").replace(/#(?=\d)/g, "♯");
 
 // --- words ---------------------------------------------------------------------------------------
 
@@ -428,16 +427,6 @@ export function scalePlan(trial: Trial<unknown>, noteSec = 0.28): AudioPlan | nu
   };
 }
 
-/** The scale's degrees as the learner reads them ("1 2 ♭3 4 5 ♭6 ♭7"), with do-based syllables when asked. */
-export function scaleText(mode: ScaleMode, syllables = false): string {
-  return MODE_DEGREES[mode]
-    .map((d) => {
-      const shown = d.replace(/^b/, "♭").replace(/^#/, "♯");
-      return syllables ? `${shown} ${syllableOf(d)}` : shown;
-    })
-    .join(syllables ? " · " : " ");
-}
-
 // --- degrees in minor ---------------------------------------------------------------------------------------
 
 /** The way home of an FET trial as the learner reads it ("♭3 2 1 · me re do"), do-based in minor. */
@@ -697,5 +686,3 @@ export function honestLevel(
   const open = Math.max(1, state?.maxOpenLevel ?? level);
   return Math.max(1, Math.min(total, level, open));
 }
-
-export { flat as flatText };

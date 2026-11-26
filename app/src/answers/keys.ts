@@ -4,7 +4,7 @@
 import type { ChordQuality, Degree, DrumRole, KeySpec } from "@oak/api";
 import type { MeterSpec } from "@oak/content-kit";
 import { appliedTargets, beatGrid, formatRN, isMinorRef, modalChords } from "@oak/theory";
-import { degreeDisplay, formatNumber } from "./normalize.ts";
+import { formatNumber } from "./normalize.ts";
 
 // --- degree pad ---------------------------------------------------------------------------------
 
@@ -779,9 +779,6 @@ export function sliderText(
   }
   return o.unit ? `${formatNumber(v)} ${o.unit}` : formatNumber(v);
 }
-
-/** The degrees a sequence answer shows in its slots: `♭3` etc. (re-exported for widgets). */
-export const slotText = degreeDisplay;
 
 /** The digit keys a pad answers to, as printed: "1–7", "1–6" for a pad without 7, "1, 4, 5" for a few. */
 export function digitRange(set: readonly string[]): string {

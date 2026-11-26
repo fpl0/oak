@@ -20,13 +20,12 @@ export interface PreviewState {
 export const usePreview = create<PreviewState>(() => ({ cardId: null, loading: null, errors: {} }));
 
 let player: PatternPlayer | null = null;
-let unsubscribe: (() => void) | null = null;
 
 function playerFor(oak: OakStrudel): PatternPlayer {
   if (!player) {
     player = oak.createPatternPlayer();
     // The coordinator stops the preview when another source starts (and on panic stop): reflect that.
-    unsubscribe = oak.coordinator.subscribe(() => {
+    oak.coordinator.subscribe(() => {
       if (player && !player.playing && usePreview.getState().cardId) {
         usePreview.setState({ cardId: null });
         const np = useShell.getState().nowPlaying;
@@ -98,13 +97,4 @@ export async function playChords(chords: readonly (readonly number[])[], gapMs =
       i * gapMs,
     );
   });
-}
-
-/** Tests and HMR. */
-export function disposePreview(): void {
-  unsubscribe?.();
-  unsubscribe = null;
-  player?.dispose();
-  player = null;
-  usePreview.setState({ cardId: null, loading: null, errors: {} });
 }
