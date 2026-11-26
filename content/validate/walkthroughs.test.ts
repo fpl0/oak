@@ -6,7 +6,13 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defineWalkthrough, type WalkthroughDef } from "@oak/content-kit";
+import {
+  defineWalkthrough,
+  ID_PATTERNS,
+  type IdKind,
+  isDescriptive,
+  type WalkthroughDef,
+} from "@oak/content-kit";
 import { registries } from "../index.ts";
 import { SAMPLE_WALKTHROUGH } from "../walkthroughs/_sample/def.ts";
 import { writeSampleWalkthrough } from "../walkthroughs/_sample/fixture.ts";
@@ -174,6 +180,60 @@ describe("defineWalkthrough", () => {
     const wrongKind = base();
     wrongKind.steps[0] = { ...(wrongKind.steps[0] as WalkthroughDef["steps"][number]), file: "video.mp4" };
     refuses(wrongKind, /video\.mp4/);
+  });
+});
+
+/** Every learner-facing string of a walkthrough, with where it sits. */
+const copyOf = (w: WalkthroughDef): [string, string][] => [
+  [`${w.id} title`, w.title],
+  ...w.chapters.map((c, i): [string, string] => [`${w.id} chapters[${i}].title`, c.title]),
+  ...w.steps.flatMap((s, i): [string, string][] => [
+    [`${w.id} steps[${i}].title`, s.title],
+    [`${w.id} steps[${i}].note`, s.note],
+    ...(s.changedByOak === undefined
+      ? []
+      : [[`${w.id} steps[${i}].changedByOak`, s.changedByOak] as [string, string]]),
+  ]),
+  ...w.newNames.map((n, i): [string, string] => [`${w.id} newNames[${i}].what`, n.what]),
+];
+
+// Course IDs never appear in learner copy (AUTHORING §21–22). Capstone IDs (C0–C7) and track units (J1, R2, A1) are left
+// out: they are spelled like note names (C4, A1), which a walkthrough's prose names all the time.
+const COURSE_ID_KINDS: readonly IdKind[] = [
+  "lesson",
+  "checkpoint",
+  "capstoneSession",
+  "gymSession",
+  "step",
+  "exercise",
+  "example",
+  "skill",
+];
+const CORE_UNIT = /^U\d{2}$/;
+/** The course IDs in `text`: each word-like token (IDs keep their `.`, `/` and `@`) tested against the ID grammar. */
+const courseIdsIn = (text: string): string[] =>
+  (text.match(/[A-Za-z0-9][A-Za-z0-9.@/-]*/g) ?? [])
+    .map((t) => t.replace(/[.-]+$/, ""))
+    .filter((t) => CORE_UNIT.test(t) || COURSE_ID_KINDS.some((k) => ID_PATTERNS[k].test(t)));
+
+describe("walkthrough copy", () => {
+  test("the course-ID scan finds IDs in prose and leaves note names alone", () => {
+    expect(courseIdsIn("Open in U02.L06, then U02. See U01.CP and R06.")).toEqual([
+      "U02.L06",
+      "U02",
+      "U01.CP",
+      "R06",
+    ]);
+    expect(courseIdsIn('Add `note("<c2 a1 f1 g1>")`: C4, A1 and G2 on Oak\'s plain bass.')).toEqual([]);
+  });
+
+  test("every walkthrough's learner-facing copy is descriptive and names no course ID", () => {
+    expect(walkthroughs.length).toBeGreaterThan(0);
+    for (const w of walkthroughs)
+      for (const [where, text] of copyOf(w)) {
+        expect([where, isDescriptive(text)]).toEqual([where, true]);
+        expect([where, courseIdsIn(text)]).toEqual([where, []]);
+      }
   });
 });
 
