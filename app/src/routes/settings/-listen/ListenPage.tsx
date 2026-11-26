@@ -229,14 +229,16 @@ export function ListenPage() {
             </select>
           </div>
         </div>
-        <Button
-          size="sm"
-          icon={<Download aria-hidden className="size-4" />}
-          onClick={download}
-          disabled={Object.keys(marks).length === 0}
-        >
-          Download verdicts
-        </Button>
+        {!onProposals && (
+          <Button
+            size="sm"
+            icon={<Download aria-hidden className="size-4" />}
+            onClick={download}
+            disabled={Object.keys(marks).length === 0}
+          >
+            Download verdicts
+          </Button>
+        )}
       </header>
       {onProposals ? (
         <ProposalsPane examples={exampleCodes} />
