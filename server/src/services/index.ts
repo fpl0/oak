@@ -36,9 +36,11 @@ import { UnitSongsService } from "./unit-songs.ts";
 import { UnlocksService } from "./unlocks.ts";
 import { UserTemplatesService } from "./user-templates.ts";
 import { VoiceService } from "./voice.ts";
+import { WalkthroughsService } from "./walkthroughs.ts";
 
 export interface Services {
   ctx: ServiceContext;
+  walkthroughs: WalkthroughsService;
   gates: GatesService;
   unlocks: UnlocksService;
   mastery: MasteryService;
@@ -82,7 +84,7 @@ export interface Services {
 }
 
 export interface ServiceOptions {
-  config: Pick<OakConfig, "audioDir" | "albumDir" | "backupsDir"> &
+  config: Pick<OakConfig, "audioDir" | "albumDir" | "backupsDir" | "walkthroughs"> &
     Partial<Pick<OakConfig, "dev" | "songsAutostart">>;
   srs: () => SrsPort | null;
   stimulus?: PatternStimulus;
@@ -198,8 +200,12 @@ export function createServices(ctx: ServiceContext, opts: ServiceOptions): Servi
   const ops = new OpsService(ctx, mastery);
   const backup = new BackupService(
     ctx.repos.db,
-    { backupsDir: opts.config.backupsDir, store },
-    { contentVersion: () => ctx.content.contentVersion, now: () => ctx.clock.now() },
+    { backupsDir: opts.config.backupsDir, store, walkthroughs: opts.config.walkthroughs },
+    {
+      contentVersion: () => ctx.content.contentVersion,
+      now: () => ctx.clock.now(),
+      walkthroughs: () => ctx.content.source.walkthroughs ?? [],
+    },
   );
   let services: Services;
   const gym = new GymService(ctx, {
@@ -210,6 +216,7 @@ export function createServices(ctx: ServiceContext, opts: ServiceOptions): Servi
   });
   services = {
     ctx,
+    walkthroughs: new WalkthroughsService(ctx, library, opts.config.walkthroughs),
     gates,
     unlocks,
     mastery,

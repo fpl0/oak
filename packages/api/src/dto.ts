@@ -3828,3 +3828,16 @@ export const CapstoneCheckHistoryEntrySchema = z.object({
   at: Instant,
 });
 export type CapstoneCheckHistoryEntry = z.infer<typeof CapstoneCheckHistoryEntrySchema>;
+
+/** Local walkthrough availability and the learner's ungraded progress. */
+export const WalkthroughStatusSchema = z.object({
+  id: z.string(),
+  fetched: z.boolean(),
+  missing: z.array(z.string()),
+  corrupt: z.array(z.string()),
+  progress: z
+    .object({ sketchId: z.string(), step: z.number().int().positive(), finishedAt: Instant.nullable() })
+    .nullable(),
+  trackId: z.string().nullable(),
+});
+export type WalkthroughStatus = z.infer<typeof WalkthroughStatusSchema>;

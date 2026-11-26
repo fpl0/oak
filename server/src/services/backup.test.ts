@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SAMPLE_WALKTHROUGH } from "../../../content/walkthroughs/_sample/def.ts";
+import { SAMPLE_STEP_FILES, writeSampleWalkthrough } from "../../../content/walkthroughs/_sample/fixture.ts";
+import { fixtureContent } from "../content/fixture.ts";
 import { tableNames } from "../db/index.ts";
 import { crc32, readZip, writeZip, ZipError } from "../lib/zip.ts";
 import { BROWSER, gradeResult, type Harness, harness } from "../testing/harness.ts";
+import { sha256 } from "./audio-store.ts";
 import { dailyBackup, KEEP_DAILY, lastAutomatic } from "./backup.ts";
 
 const wav = (() => {
@@ -153,6 +157,108 @@ function dump(h: Harness): Record<string, unknown[]> {
 }
 
 describe("backup", () => {
+  test("walkthrough backup restores steps, progress and release links without video or unrelated files", async () => {
+    const content = { ...fixtureContent(), walkthroughs: [SAMPLE_WALKTHROUGH] };
+    const source = await harness({ content });
+    const target = await harness({ content });
+    try {
+      const dir = join(source.dir, "walkthroughs/wt.sample");
+      await writeSampleWalkthrough(dir);
+      writeFileSync(join(dir, "unlisted.strudel"), "not declared");
+      rmSync(join(dir, "steps/03.strudel"));
+      const base = "/api/walkthroughs/wt.sample";
+      await source.req("POST", `${base}/start`);
+      await source.req("PUT", `${base}/step`, { step: 2 });
+      await source.req("POST", `${base}/finish`);
+      await source.req("POST", `${base}/release`);
+      const archive = source.server.deps.services.backup.export(false).bytes;
+      expect([...readZip(archive).keys()].sort()).toEqual([
+        "backup.json",
+        "walkthroughs/wt.sample/steps/01.strudel",
+        "walkthroughs/wt.sample/steps/02.strudel",
+      ]);
+      const res = await target.destructive("POST", "/api/backup/import", "backup.import", "*", archive);
+      expect(res.status).toBe(200);
+      for (const path of ["steps/01.strudel", "steps/02.strudel"])
+        expect(readFileSync(join(target.dir, "walkthroughs/wt.sample", path), "utf8")).toBe(
+          SAMPLE_STEP_FILES[path] as string,
+        );
+      expect(existsSync(join(target.dir, "walkthroughs/wt.sample/video.mp4"))).toBe(false);
+      for (const table of ["walkthrough_progress", "walkthrough_tracks"])
+        expect(target.server.deps.db.query(`SELECT * FROM ${table}`).all()).toEqual(
+          source.server.deps.db.query(`SELECT * FROM ${table}`).all(),
+        );
+      expect((await target.req("GET", `${base}/files/steps%2F01.strudel`)).status).toBe(200);
+    } finally {
+      await source.close();
+      await target.close();
+    }
+  });
+
+  test("walkthrough imports reject undeclared, nonbackup and unsafe paths before changing data", async () => {
+    const content = { ...fixtureContent(), walkthroughs: [SAMPLE_WALKTHROUGH] };
+    const target = await harness({ content });
+    try {
+      const original = readZip(target.server.deps.services.backup.export(false).bytes);
+      const manifest = JSON.parse(new TextDecoder().decode(original.get("backup.json")));
+      const before = dump(target);
+      const data = new TextEncoder().encode("untrusted bytes");
+      for (const path of [
+        "walkthroughs/wt.sample/video.mp4",
+        "walkthroughs/wt.sample/unknown.strudel",
+        "walkthroughs/wt.unknown/steps/01.strudel",
+        "walkthroughs/wt.sample/../oak.db",
+        "walkthroughs/wt.sample/steps/../../oak.db",
+        "walkthroughs/wt.sample/%2e%2e/oak.db",
+        "walkthroughs/wt.sample//steps/01.strudel",
+        "walkthroughs/wt.sample/steps\\01.strudel",
+      ]) {
+        const archive = writeZip([
+          {
+            name: "backup.json",
+            data: new TextEncoder().encode(
+              JSON.stringify({ ...manifest, files: [{ path, bytes: data.length, sha256: sha256(data) }] }),
+            ),
+          },
+          { name: path, data },
+        ]);
+        expect([
+          path,
+          (await target.destructive("POST", "/api/backup/import", "backup.import", "*", archive)).status,
+        ]).toEqual([path, 400]);
+        expect(dump(target)).toEqual(before);
+      }
+    } finally {
+      await target.close();
+    }
+  });
+
+  test("walkthrough export skips symlinks and import refuses a symlink destination", async () => {
+    const content = { ...fixtureContent(), walkthroughs: [SAMPLE_WALKTHROUGH] };
+    const source = await harness({ content });
+    const target = await harness({ content });
+    try {
+      const dir = join(source.dir, "walkthroughs/wt.sample");
+      await writeSampleWalkthrough(dir);
+      const archive = source.server.deps.services.backup.export(false).bytes;
+      const step = join(dir, "steps/01.strudel");
+      rmSync(step);
+      symlinkSync(join(source.dir, "oak.db"), step);
+      expect(
+        readZip(source.server.deps.services.backup.export(false).bytes).has(
+          "walkthroughs/wt.sample/steps/01.strudel",
+        ),
+      ).toBe(false);
+      symlinkSync(source.dir, join(target.dir, "walkthroughs"));
+      expect(
+        (await target.destructive("POST", "/api/backup/import", "backup.import", "*", archive)).status,
+      ).toBe(400);
+    } finally {
+      await source.close();
+      await target.close();
+    }
+  });
+
   test("export → import round trip with audio; secrets never included", async () => {
     const { audioId, trackId } = await seed(a);
     a.server.deps.secrets.savePasted(`sk-ant-secret-${"z".repeat(30)}`);

@@ -15,12 +15,14 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { BACKUP_FORMAT_VERSION, type BackupManifest, BackupManifestSchema } from "@oak/api";
+import type { WalkthroughDef } from "@oak/content-kit";
 import { type Db, schemaVersion, tableNames, tightenMode } from "../db/index.ts";
 import { latestVersion, loadMigrations, migrate, triggerDdl } from "../db/migrate.ts";
 import { badRequest } from "../errors.ts";
 import { readZip, writeZip, type ZipEntry, ZipError } from "../lib/zip.ts";
 import { MAX_BINARY_BYTES } from "../routes/define.ts";
 import { type AudioStore, sha256 } from "./audio-store.ts";
+import { localWalkthroughFile, walkthroughPath } from "./walkthroughs.ts";
 
 export const KEEP_DAILY = 14;
 const MANIFEST = "backup.json";
@@ -28,7 +30,11 @@ const MANIFEST = "backup.json";
 const ARCHIVE_AUDIO_PATH =
   /^(audio\/[0-9a-f]{64}\.[a-z0-9]{2,5}|album\/[A-Za-z0-9_-]+\/v\d+(?:-t\d+)?\.[a-z0-9]{2,5})$/;
 
+// Definition membership and backup:true are checked as well as this narrow archive namespace.
+const ARCHIVE_WALKTHROUGH_PATH = /^walkthroughs\/(wt\.[a-z0-9-]+)\/([^\\\0]+)$/;
+
 export interface BackupPaths {
+  walkthroughs: string;
   backupsDir: string;
   store: AudioStore;
 }
@@ -92,8 +98,38 @@ export class BackupService {
   constructor(
     private readonly db: Db,
     private readonly paths: BackupPaths,
-    private readonly opts: { contentVersion: () => string | null; now: () => Date },
+    private readonly opts: {
+      contentVersion: () => string | null;
+      now: () => Date;
+      walkthroughs: () => readonly WalkthroughDef[];
+    },
   ) {}
+
+  #walkthroughFiles(): FileRef[] {
+    const out: FileRef[] = [];
+    for (const def of this.opts.walkthroughs()) {
+      for (const file of def.files) {
+        if (!file.backup) continue;
+        const name = `walkthroughs/${def.id}/${file.path}`;
+        if (!ARCHIVE_WALKTHROUGH_PATH.test(name)) continue;
+        const abs = localWalkthroughFile(this.paths.walkthroughs, def.id, file.path);
+        if (abs !== null) out.push({ name, abs });
+      }
+    }
+    return out;
+  }
+
+  #walkthroughDestination(name: string): string | null {
+    const match = ARCHIVE_WALKTHROUGH_PATH.exec(name);
+    if (match === null) return null;
+    const id = match[1] as string;
+    const path = match[2] as string;
+    if (
+      !this.opts.walkthroughs().some((d) => d.id === id && d.files.some((f) => f.path === path && f.backup))
+    )
+      return null;
+    return walkthroughPath(this.paths.walkthroughs, id, path);
+  }
 
   #files(): FileRef[] {
     const out: FileRef[] = [];
@@ -146,6 +182,10 @@ export class BackupService {
     albumAudio: { trackId: string; version: number; bytes: number }[];
   } {
     const json = new TextEncoder().encode(JSON.stringify(dumpTables(this.db))).length + 512;
+    const walkthroughBytes = this.#walkthroughFiles().reduce(
+      (s, f) => s + statSync(f.abs).size + 76 + 2 * f.name.length,
+      0,
+    );
     const files = this.#files().reduce((s, f) => s + statSync(f.abs).size + 76 + 2 * f.name.length, 0);
     // Wave 4 (kit's Settings › Data): the learner's own recordings, and those no transcription project uses any more.
     const own = this.db
@@ -179,8 +219,8 @@ export class BackupService {
     }
     const unused = own.filter((a) => a.used === 0);
     return {
-      bytesWithAudio: json + files,
-      bytesWithoutAudio: json,
+      bytesWithAudio: json + walkthroughBytes + files,
+      bytesWithoutAudio: json + walkthroughBytes,
       lastAutomatic: lastAutomatic(this.paths.backupsDir),
       ownAudio: {
         files: own.length,
@@ -194,7 +234,7 @@ export class BackupService {
   }
 
   export(withAudio: boolean): { bytes: Uint8Array; filename: string } {
-    const files = withAudio ? this.#files() : [];
+    const files = [...(withAudio ? this.#files() : []), ...this.#walkthroughFiles()];
     const entries: ZipEntry[] = [];
     const listed: NonNullable<BackupManifest["files"]> = [];
     for (const f of files) {
@@ -210,7 +250,7 @@ export class BackupService {
       contentVersion: this.opts.contentVersion(),
       exportedAt: now.toISOString(),
       tables: dumpTables(this.db),
-      ...(withAudio ? { files: listed } : {}),
+      ...(withAudio || listed.length > 0 ? { files: listed } : {}),
     };
     entries.unshift({ name: MANIFEST, data: new TextEncoder().encode(JSON.stringify(manifest)) });
     return { bytes: writeZip(entries), filename: `oak-${now.toISOString().slice(0, 10)}.oakbackup` };
@@ -307,30 +347,33 @@ export class BackupService {
     if (manifest.schemaVersion > latestVersion())
       throw badRequest("this backup's database is newer than this Oak");
     // Audio must match its manifest entry before anything is replaced.
-    const audio: { name: string; data: Uint8Array }[] = [];
+    const audio: { name: string; abs: string; data: Uint8Array }[] = [];
     for (const f of manifest.files ?? []) {
       const data = files.get(f.path);
       if (data === undefined) throw badRequest(`${f.path} is listed but missing`);
       if (sha256(data) !== f.sha256) throw badRequest(`${f.path} is damaged`);
-      if (!ARCHIVE_AUDIO_PATH.test(f.path)) throw badRequest(`${f.path} is not an audio path`);
+      const abs = ARCHIVE_AUDIO_PATH.test(f.path)
+        ? this.paths.store.resolveStored(f.path)
+        : this.#walkthroughDestination(f.path);
+      if (abs === null) throw badRequest(`${f.path} is not an allowed backup path`);
       // The learner's own files are stored by their content hash: `audio/<sha256>.<ext>` must hold those bytes
       // (peaks are named after the audio they draw, so they are exempt).
       const own = /^audio\/([0-9a-f]{64})\.([a-z0-9]{2,5})$/.exec(f.path);
       if (own !== null && own[2] !== "peaks" && own[1] !== f.sha256)
         throw badRequest(`${f.path} does not hold the audio its name says`);
-      audio.push({ name: f.path, data });
+      audio.push({ name: f.path, abs, data });
     }
     const tables = this.#forward(manifest);
     const copy = safetyCopy(this.db, this.paths.backupsDir, "pre-import", this.opts.now());
     const result = this.#replaceAll(this.db, tables);
     markForReview(this.db);
-    for (const a of audio) this.paths.store.write(this.paths.store.resolveStored(a.name), a.data);
+    for (const a of audio) this.paths.store.write(a.abs, a.data);
     const setAside = this.#setAsideOrphans(copy.replace(/\.db$/, "-audio"));
     return {
       ok: true,
       tables: result.tables,
       rows: result.rows,
-      audioFiles: audio.length,
+      audioFiles: audio.filter((a) => ARCHIVE_AUDIO_PATH.test(a.name)).length,
       orphanedFiles: setAside,
       migratedFrom: manifest.schemaVersion === latestVersion() ? null : manifest.schemaVersion,
       safetyCopy: copy,

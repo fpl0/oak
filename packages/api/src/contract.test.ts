@@ -52,6 +52,12 @@ describe("the contract table", () => {
   test("every endpoint of architecture §4.4 as amended by contracts §11.9 is present", () => {
     const have = new Set(defs.map(([, d]) => sig(d)));
     const required = [
+      "GET /walkthroughs",
+      "GET /walkthroughs/:id/files/:path",
+      "POST /walkthroughs/:id/start",
+      "PUT /walkthroughs/:id/step",
+      "POST /walkthroughs/:id/finish",
+      "POST /walkthroughs/:id/release",
       "GET /health",
       "GET /bootstrap",
       "PUT /settings/:key",
@@ -232,13 +238,18 @@ describe("the contract table", () => {
     expect(defs.filter(([, d]) => d.method === "DELETE" && !d.confirm)).toEqual([]);
   });
 
-  test("the three media GETs of contracts §11.1 rule 4 are the only X-Oak exemptions", () => {
+  test("the audio and walkthrough media GETs are the only X-Oak exemptions", () => {
     expect(
       defs
         .filter(([, d]) => d.media)
         .map(([, d]) => sig(d))
         .sort(),
-    ).toEqual(["GET /album/tracks/:id/versions/:v/audio", "GET /audio/:id", "GET /audio/:id/peaks"]);
+    ).toEqual([
+      "GET /album/tracks/:id/versions/:v/audio",
+      "GET /audio/:id",
+      "GET /audio/:id/peaks",
+      "GET /walkthroughs/:id/files/:path",
+    ]);
   });
 
   test("dev endpoints live under /dev and are flagged", () => {

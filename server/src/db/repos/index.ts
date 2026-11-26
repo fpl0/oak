@@ -13,12 +13,14 @@ import { StreakRepo } from "./streak.ts";
 import { TutorRepo } from "./tutor.ts";
 import { UnitSongsRepo } from "./unit-songs.ts";
 import { IdempotencyRepo, SungNotesRepo, VoiceRepo } from "./voice.ts";
+import { WalkthroughsRepo } from "./walkthroughs.ts";
 import { CapstoneSessionsRepo, LadderRepo } from "./wave4.ts";
 import { CoreStateRepo, TakesRepo, TrackGatesRepo } from "./wave6.ts";
 import { CapstoneVersionsRepo, CourseStateRepo, TrackFocusRepo } from "./wave7.ts";
 
 export interface Repos {
   db: Db;
+  walkthroughs: WalkthroughsRepo;
   profile: ProfileRepo;
   settings: SettingsRepo;
   sessions: SessionsRepo;
@@ -61,6 +63,7 @@ export interface Repos {
 export function createRepos(db: Db, defaults: { timezone: string; now: () => Date }): Repos {
   return {
     db,
+    walkthroughs: new WalkthroughsRepo(db),
     profile: new ProfileRepo(db, defaults),
     settings: new SettingsRepo(db),
     sessions: new SessionsRepo(db),
@@ -123,4 +126,5 @@ export {
   UnitSongsRepo,
   UnlocksRepo,
   VoiceRepo,
+  WalkthroughsRepo,
 };

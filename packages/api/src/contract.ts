@@ -364,6 +364,41 @@ export const contract = {
     confirm: "audio.delete",
   },
 
+  // --- local walkthroughs (the path is one URL-encoded relative-path segment) ---
+  "walkthroughs.list": {
+    method: "GET",
+    path: "/walkthroughs",
+    query: z.strictObject({ recheck: flag.optional() }),
+    res: z.array(D.WalkthroughStatusSchema),
+  },
+  "walkthroughs.file": {
+    method: "GET",
+    path: "/walkthroughs/:id/files/:path",
+    params: p("id", "path"),
+    res: "binary",
+    media: true,
+  },
+  "walkthroughs.start": {
+    method: "POST",
+    path: "/walkthroughs/:id/start",
+    params: p("id"),
+    res: z.object({ sketchId: id }),
+  },
+  "walkthroughs.step": {
+    method: "PUT",
+    path: "/walkthroughs/:id/step",
+    params: p("id"),
+    body: z.strictObject({ step: z.number().int().positive() }),
+    res: D.Ok,
+  },
+  "walkthroughs.finish": { method: "POST", path: "/walkthroughs/:id/finish", params: p("id"), res: D.Ok },
+  "walkthroughs.release": {
+    method: "POST",
+    path: "/walkthroughs/:id/release",
+    params: p("id"),
+    res: z.object({ trackId: id }),
+  },
+
   // --- transcriptions ---
   "transcriptions.list": { method: "GET", path: "/transcriptions", res: list(D.TranscriptionSchema) },
   "transcriptions.create": {
