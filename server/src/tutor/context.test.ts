@@ -274,3 +274,44 @@ test("buildOakContext is a pure function of the TurnContext", async () => {
   expect(buildOakContext(prep.ctx)).toBe(prep.user.oakContext);
   expect(buildOakContext(structuredClone(prep.ctx))).toBe(prep.user.oakContext);
 });
+
+const walkthroughFacts = {
+  title: "A loop",
+  creator: "Oak",
+  step: 2,
+  totalSteps: 3,
+  stepTitle: "The hats",
+  chapterTitle: "The beat",
+  note: "Add eight hats.",
+  code: 'hats: s("hh*8")',
+  helperNames: ["acidenv", "trance"],
+};
+test("walkthrough context has the four entries, including local code and names only", async () => {
+  const ports = makePorts();
+  ports.lessons.facts.set("walkthrough:wt.sample", {
+    tutorOpen: true,
+    closedReason: null,
+    title: "A loop",
+    released: null,
+    transcriptionSource: null,
+    walkthrough: walkthroughFacts,
+  });
+  const prep = await prepareTurn(
+    request({ thread: { subjectKind: "walkthrough", subjectId: "wt.sample" } }),
+    ports,
+  );
+  const text = prep.user.oakContext;
+  expect(text).toContain('walkthrough: "A loop" by Oak, step 2 of 3 "The hats" (The beat)');
+  expect(text).toContain("oak's note: Add eight hats.");
+  expect(text).toContain(`oak's code for this step:\n  hats: s("hh*8")`);
+  expect(text).toContain("helpers from the creator: acidenv, trance");
+  expect(text).not.toContain("register(");
+  expect(
+    buildOakContext({ ...prep.ctx, conversation: { ...prep.ctx.conversation, subjectKind: "sketch" } }),
+  ).not.toContain("oak's note:");
+  const missing = buildOakContext({
+    ...prep.ctx,
+    facts: { ...prep.ctx.facts, walkthrough: { ...walkthroughFacts, code: null } },
+  });
+  expect(missing).toContain("oak's code for this step: (not on this computer yet)");
+});

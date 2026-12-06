@@ -184,6 +184,19 @@ export function buildOakContext(ctx: TurnContext): string {
   if (step && ctx.stepState) screen.push(`attempt ${ctx.stepState.attempts}`);
   lines.push(screen.join(" · "));
 
+  const walkthrough = key.subjectKind === "walkthrough" ? ctx.facts.walkthrough : undefined;
+  if (walkthrough) {
+    const w = walkthrough;
+    lines.push(
+      `walkthrough: "${inline(w.title, 120)}" by ${inline(w.creator, 80)}, step ${w.step} of ${w.totalSteps} "${inline(w.stepTitle, 120)}" (${inline(w.chapterTitle, 120)})`,
+      `oak's note: ${inline(w.note)}`,
+      w.code === null
+        ? "oak's code for this step: (not on this computer yet)"
+        : `oak's code for this step:\n  ${block(w.code)}`,
+      `helpers from the creator: ${inline(w.helperNames.join(", ")) || "none"}`,
+    );
+  }
+
   const limit = [
     ctx.limits.maxWords === null ? null : `${ctx.limits.maxWords} words`,
     `${ctx.limits.maxCards} cards`,

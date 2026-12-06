@@ -9,6 +9,7 @@ import type { Hono } from "hono";
 import type { ContentIndex } from "./content/index.ts";
 import type { Repos } from "./db/repos/index.ts";
 import type { GraderHosts } from "./deps.ts";
+import { ApiError } from "./errors.ts";
 import type { Secrets } from "./secrets.ts";
 import type { Services } from "./services/index.ts";
 import { createDefaultTutor, type DefaultTutorDeps } from "./tutor/compose.ts";
@@ -87,6 +88,21 @@ export interface TutorWiringDeps {
   fake?: boolean | FakeTutorOptions;
 }
 
+/** Read through the service that owns the configured walkthrough root; no global path or HTTP request. */
+export function walkthroughFileReader(service: Services["walkthroughs"]) {
+  return async (id: string, path: string): Promise<string | null> => {
+    try {
+      const response = service.file(id, path, new Request("http://localhost/"));
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`Walkthrough file read failed (${response.status})`);
+      return await response.text();
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "not_found") return null;
+      throw error;
+    }
+  };
+}
+
 export function createTutorWiring(d: TutorWiringDeps): TutorWiring {
   const clock = learnerClock(d.repos, d.now);
   const lessons = new LessonContextAdapter(
@@ -95,6 +111,7 @@ export function createTutorWiring(d: TutorWiringDeps): TutorWiring {
     reviewFactsPort(d.graders, d.repos),
     reviewW7Port(d.graders, d.repos),
     lessonSongPort(d.services.unitSongs),
+    walkthroughFileReader(d.services.walkthroughs),
   );
   const ports: TutorPorts = {
     grader: new GraderAdapter(d.graders.tutor, d.repos, d.content),

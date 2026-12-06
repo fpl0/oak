@@ -52,6 +52,7 @@ import type { WorkbenchModel } from "../workbench/model.ts";
 import { useWorkbenchServices } from "../workbench/services.tsx";
 import { Workbench } from "../workbench/Workbench.tsx";
 import "../workbench/index.ts";
+import { walkthroughs } from "../../../content/walkthroughs/index.ts";
 import { sideLabel } from "../capstone/Ceremony.tsx";
 import { LINER_MAX_WORDS, wordCount } from "../capstone/liner.ts";
 import { ReviewCard } from "../capstone/ReviewCard.tsx";
@@ -62,12 +63,17 @@ import { useUnitSongs } from "../song/hooks.ts";
 import { SongReleaseCover } from "../song/SongCover.tsx";
 import { songReleaseOfVersion, songTracksOf, styleName } from "../song/surfaces-model.ts";
 import { bandReached } from "../studio/model.ts";
+import { walkthroughFilesMessage } from "../walkthrough/album-render.ts";
+import { WORDS as WALKTHROUGH_WORDS } from "../walkthrough/compare.ts";
+import { useWalkthroughs } from "../walkthrough/queries.ts";
+import { getWalkthroughPrelude, useWalkthroughScope } from "../walkthrough/use-scope.ts";
 import { LinerNotes } from "./AlbumPage.tsx";
 import { ExportButton } from "./ExportButton.tsx";
 import { audioFileName, changeSummary, currentTakeOf, takeFileName, takesOf } from "./model.ts";
 import { useCoverMusic } from "./music.ts";
 import { SHELF_COPY } from "./ShelfDrawer.tsx";
 import { useAlbumPatchTrack } from "./shelf-queries.ts";
+import { WalkthroughTrackPlayer } from "./WalkthroughTrackPlayer.tsx";
 
 export function TrackPage({ trackId, v }: { trackId: string; v: number | undefined }) {
   const track = useAlbumTrack(trackId);
@@ -253,9 +259,17 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
                 </Link>
               </div>
             )}
+            {t.walkthroughId && (
+              <WalkthroughTrackPlayer
+                key={`${t.id}:${version.version}`}
+                trackId={t.id}
+                version={version.version}
+                walkthroughId={t.walkthroughId}
+              />
+            )}
             {version.hasAudio ? (
               <Listen key={`${t.id}-${version.version}`} track={t} version={version} />
-            ) : songRelease ? null : (
+            ) : songRelease || t.walkthroughId ? null : (
               <p className="text-text-2">
                 {!pending &&
                 music === null &&
@@ -271,6 +285,7 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
               version={version.version}
               capstoneId={t.capstoneId}
               song={songRelease !== null}
+              walkthroughId={t.walkthroughId}
             />
           </section>
 
@@ -783,7 +798,7 @@ function CodeSection({
               </pre>
             </Callout>
           ) : (
-            <LiveCode
+            <VersionLiveCode
               track={track}
               version={version}
               code={code}
@@ -801,25 +816,58 @@ function CodeSection({
 const BROKEN_VERSION_TEXT =
   "Its code stops at the error shown below, so it can't be played or recorded here. The cover, the liner notes and any recording stay as they are. To hear it again, use Revise: fix the code and release a new version.";
 
-function LiveCode({
-  track,
-  version,
-  code,
-  meter,
-  onModel,
-}: {
+interface LiveCodeProps {
   track: AlbumTrackDetail;
   version: AlbumTrackVersion;
   code: string;
   meter: MeterId;
   onModel(m: WorkbenchModel): void;
-}) {
+  prelude?: string;
+  extraNames?: string[];
+}
+
+function VersionLiveCode(props: LiveCodeProps) {
+  return props.track.walkthroughId ? (
+    <WalkthroughLiveCode {...props} walkthroughId={props.track.walkthroughId} />
+  ) : (
+    <LiveCode {...props} />
+  );
+}
+
+function WalkthroughLiveCode({ walkthroughId, ...props }: LiveCodeProps & { walkthroughId: string }) {
+  const list = useWalkthroughs();
+  const def = walkthroughs.find((w) => w.id === walkthroughId);
+  const status = list.data?.find((w) => w.id === walkthroughId);
+  const scope = useWalkthroughScope(status?.fetched && def ? def : null);
+  if (list.isPending) return <p role="status">{WALKTHROUGH_WORDS.loading}</p>;
+  if (list.isError) return <p role="alert">{WALKTHROUGH_WORDS.loadError}</p>;
+  if (!def || !status?.fetched) return <p role="alert">{walkthroughFilesMessage(walkthroughId)}</p>;
+  if (scope !== "ready")
+    return (
+      <p role="status">
+        {scope === "loading"
+          ? WALKTHROUGH_WORDS.readying
+          : `${scope.error} ${walkthroughFilesMessage(walkthroughId)}`}
+      </p>
+    );
+  const prelude = getWalkthroughPrelude(def);
+  return (
+    <LiveCode
+      {...props}
+      extraNames={def.helper?.names ?? []}
+      {...(prelude === undefined ? {} : { prelude })}
+    />
+  );
+}
+
+function LiveCode({ track, version, code, meter, onModel, prelude, extraNames }: LiveCodeProps) {
   const { oak } = useWorkbenchServices();
   const put = useAlbumPutAudio();
   const addTake = useAlbumAddTake();
   const { music, pending } = useCoverMusic(
     { sketchId: version.sketchId, sketchVersion: version.sketchVersion },
     track.flavour,
+    prelude,
   );
   // The Band the version was released with plays here too (contracts §5.10 rule 5: the album records the Band unless
   // muted), built as Export builds it: another take of a Band-backed version is the same music, never the learner's
@@ -932,7 +980,15 @@ function LiveCode({
           defaultBpm: 100,
           loopBars: Math.max(1, Math.min(64, bars)),
         }}
-        lint={{ profile: "studio", unlocked: new Set(), allowPreview: true, meter, key: null }}
+        {...(prelude === undefined ? {} : { prelude })}
+        lint={{
+          profile: "studio",
+          unlocked: new Set(),
+          allowPreview: true,
+          meter,
+          key: null,
+          ...(extraNames === undefined ? {} : { extraNames }),
+        }}
         views={["roll", "staff"]}
         band={band}
         onModel={onModel}

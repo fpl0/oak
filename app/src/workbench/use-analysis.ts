@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { buildModel, type WorkbenchModel } from "./model.ts";
 
 export interface AnalysisOptions {
+  prelude?: string;
   bars: number;
   meter: MeterId;
   key: KeySpec | null;
@@ -73,6 +74,7 @@ export function useAnalysis(
       setState((s) => ({ ...s, pending: true }));
       const evalOpts = {
         mode: "lesson" as const,
+        ...(o.prelude === undefined ? {} : { prelude: o.prelude }),
         bars: o.bars,
         lint: o.lint,
         meter: o.meter,
@@ -129,8 +131,8 @@ export function useAnalysis(
   // Re-analyse when what shapes the model changes (key, meter, bars, band, staff kind) or what the lint allows
   // (the learner's unlocked set often arrives after the first analysis: without this the "locked" errors of an
   // empty set stay on screen).
-  const lintKey = `${opts.lint.profile}|${opts.lint.allowPreview}|${[...opts.lint.unlocked].sort().join(",")}`;
-  const shape = `${opts.bars}|${opts.meter}|${opts.key?.tonic}:${opts.key?.mode}|${opts.band?.code ?? ""}:${opts.band?.tracks.join("+") ?? ""}|${opts.band?.song ? songShape(opts.band.song) : ""}|${opts.staff}|${opts.staffLabels}|${opts.pickup ? opts.pickup.units.join("/") : ""}|${opts.bandHeard?.join("+") ?? "*"}|${opts.chordStyle ?? ""}|${lintKey}`;
+  const lintKey = `${opts.lint.profile}|${opts.lint.allowPreview}|${JSON.stringify("extraNames" in opts.lint ? opts.lint.extraNames : [])}|${[...opts.lint.unlocked].sort().join(",")}`;
+  const shape = `${opts.bars}|${opts.meter}|${opts.key?.tonic}:${opts.key?.mode}|${opts.band?.code ?? ""}:${opts.band?.tracks.join("+") ?? ""}|${opts.band?.song ? songShape(opts.band.song) : ""}|${opts.staff}|${opts.staffLabels}|${opts.pickup ? opts.pickup.units.join("/") : ""}|${opts.bandHeard?.join("+") ?? "*"}|${opts.chordStyle ?? ""}|${lintKey}|${opts.prelude ?? ""}`;
   const lastShape = useRef(shape);
   useEffect(() => {
     if (lastShape.current === shape) return;

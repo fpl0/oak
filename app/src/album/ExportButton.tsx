@@ -3,6 +3,7 @@
 // offered). The file is exactly what the version plays (`album.source`: its code, its Band at release, its key, its
 // mutes; a released unit song: its frozen release, `songs.snapshot`). The real-time take stays the release
 // recording: an export is never stored as a take.
+
 import type { UnitId } from "@oak/api";
 import { type RenderPieceRequest, renderPiece } from "@oak/strudel/offline";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,6 +24,7 @@ import { apiQuery, useCourseProgress } from "../lib/queries.ts";
 import { songReleaseRenderRequest } from "../song/surfaces-model.ts";
 import { bandReached } from "../studio/model.ts";
 import { Button } from "../ui/kit/Button.tsx";
+import { renderWalkthroughTrack, WalkthroughFilesError } from "../walkthrough/album-render.ts";
 
 type Phase =
   | { kind: "idle" }
@@ -47,6 +49,7 @@ export function ExportButton({
   version,
   capstoneId = null,
   song = false,
+  walkthroughId = null,
 }: {
   trackId: string;
   version: number;
@@ -54,6 +57,7 @@ export function ExportButton({
   capstoneId?: string | null;
   /** A unit-song release: it has no recording of its own, so the note does not speak of one. */
   song?: boolean;
+  walkthroughId?: string | null;
 }) {
   const qc = useQueryClient();
   const content = useCapstoneContent();
@@ -81,6 +85,19 @@ export function ExportButton({
         staleTime: 0,
       });
       stopIfCancelled();
+      if (walkthroughId) {
+        const piece = await renderWalkthroughTrack(walkthroughId, source, {
+          signal: c.signal,
+          onProgress: (p) => {
+            if (!c.signal.aborted) setPhase({ kind: "working", progress: p });
+          },
+        });
+        stopIfCancelled();
+        const name = wavFileName(source);
+        saveBlob(piece.wavBlob(), name);
+        setPhase({ kind: "done", text: `Saved ${name} (${formatDuration(piece.durationS)}).` });
+        return;
+      }
       let request: Pick<RenderPieceRequest, "code" | "band" | "key" | "mutes">;
       if (source.songRelease) {
         // A released unit song plays its frozen release (`songs.snapshot`): every take and Oak's code as released,
@@ -121,7 +138,11 @@ export function ExportButton({
     } catch (e) {
       // Cancelled: said quietly, not as a failure.
       if (c.signal.aborted) setPhase({ kind: "done", text: "The export was cancelled. Nothing was saved." });
-      else setPhase({ kind: "failed", text: exportErrorText(e) });
+      else
+        setPhase({
+          kind: "failed",
+          text: e instanceof WalkthroughFilesError ? e.message : exportErrorText(e),
+        });
     } finally {
       if (ctrl.current === c) ctrl.current = null;
     }

@@ -255,7 +255,8 @@ interface TrackRow {
   /** Oak 2.0 F6 (migration 0012): 1 on the Shelf, kept off the album; 0 on the album. */
   shelved: number;
 }
-const toTrack = (r: TrackRow): AlbumTrack => ({
+type StoredAlbumTrack = Omit<AlbumTrack, "walkthroughId">;
+const toTrack = (r: TrackRow): StoredAlbumTrack => ({
   id: r.id,
   capstoneId: r.capstone_id as AlbumTrack["capstoneId"],
   sketchId: r.sketch_id,
@@ -310,17 +311,17 @@ const toTrackVersion = (r: TrackVersionRow): AlbumTrackVersion => ({
 
 export class AlbumRepo {
   constructor(private readonly db: Db) {}
-  tracks(): AlbumTrack[] {
+  tracks(): StoredAlbumTrack[] {
     return all<TrackRow>(
       this.db,
       "SELECT * FROM album_tracks ORDER BY CASE side WHEN 'A' THEN 0 WHEN 'B' THEN 1 ELSE 2 END, track_no, created_at",
     ).map(toTrack);
   }
-  track(id: string): AlbumTrack | null {
+  track(id: string): StoredAlbumTrack | null {
     const row = get<TrackRow>(this.db, "SELECT * FROM album_tracks WHERE id = ?", id);
     return row === null ? null : toTrack(row);
   }
-  trackOfCapstone(capstoneId: string): AlbumTrack | null {
+  trackOfCapstone(capstoneId: string): StoredAlbumTrack | null {
     const row = get<TrackRow>(this.db, "SELECT * FROM album_tracks WHERE capstone_id = ?", capstoneId);
     return row === null ? null : toTrack(row);
   }
@@ -333,7 +334,7 @@ export class AlbumRepo {
       )?.n ?? 1,
     );
   }
-  insertTrack(t: AlbumTrack): void {
+  insertTrack(t: StoredAlbumTrack): void {
     run(
       this.db,
       `INSERT INTO album_tracks (id, capstone_id, sketch_id, side, track_no, title, flavour, current_version, cover_seed, created_at, shelved)

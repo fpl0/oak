@@ -3,12 +3,11 @@ import { useEffect, useState } from "react";
 import {
   enterWalkthroughScope,
   scopeFingerprint,
-  type WalkthroughScopeSpec,
   walkthroughPrelude,
 } from "../../../packages/strudel/src/walkthrough-scope.ts";
 import { getOak } from "../lib/oak.ts";
 import { WORDS } from "./compare.ts";
-import { readWalkthroughFile } from "./queries.ts";
+import { loadWalkthroughScope } from "./scope-spec.ts";
 
 // Install before the scope snapshots globals; keep it stable after leaving for the dev-only restoration check.
 if (import.meta.env?.DEV && typeof window !== "undefined")
@@ -29,19 +28,10 @@ export function useWalkthroughScope(def: WalkthroughDef | null): ScopeState {
     const abort = new AbortController();
     setState({ def, value: "loading" });
     void (async () => {
-      const helperSource = def.helper
-        ? await readWalkthroughFile(def.id, def.helper.file, abort.signal)
-        : null;
+      const spec = await loadWalkthroughScope(def, abort.signal);
       const oak = await getOak();
       if (!alive) return;
       stop = () => oak.stopAll();
-      const spec: WalkthroughScopeSpec = {
-        publicRoot: `/api/walkthroughs/${encodeURIComponent(def.id)}/files/`,
-        // Task 8 encodes each complete map/sample path itself. Do not double-encode here.
-        sampleMaps: def.sampleMaps,
-        helperSource,
-        helperStubs: def.helper?.stubs.map((stub) => stub.call) ?? [],
-      };
       const exit = await enterWalkthroughScope(spec);
       if (!alive) {
         exit(); // Entry may have been queued behind another scope when we unmounted.

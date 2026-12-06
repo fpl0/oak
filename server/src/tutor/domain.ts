@@ -148,7 +148,20 @@ export interface StepState {
 }
 
 /** Facts about a tutor subject that decide whether the tutor is on and whether cards may be applied. */
+export interface WalkthroughFacts {
+  title: string;
+  creator: string;
+  step: number;
+  totalSteps: number;
+  stepTitle: string;
+  chapterTitle: string;
+  note: string;
+  code: string | null;
+  helperNames: string[];
+}
+
 export interface SubjectFacts {
+  walkthrough?: WalkthroughFacts;
   /** False during a checkpoint and during drill trials (contracts §10.2, §10.4). */
   tutorOpen: boolean;
   closedReason: string | null;

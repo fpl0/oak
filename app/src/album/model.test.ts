@@ -14,6 +14,7 @@ const status = (
   s: CapstoneStatus["status"],
   lockedReason: string | null = null,
 ): CapstoneStatus => ({
+  walkthroughId: null,
   capstoneId: id as never,
   status: s,
   lockedReason,

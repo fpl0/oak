@@ -14,11 +14,18 @@ export type CoverMusic = Omit<CoverInput, "title" | "seed" | "albumTitle">;
 export async function musicOf(
   v: Pick<SketchVersion, "code" | "meter" | "key" | "flags">,
   flavour: FlavourId | null,
+  prelude?: string,
 ): Promise<CoverMusic | null> {
   if (v.flags.reviewBeforeRun && lintStrict(v.code).length > 0) return null;
   const meter: MeterId = v.meter ?? "4/4";
   const host = await graderHost();
-  const ev = await host.analyze(v.code, { mode: "capstone", bars: MAX_CAPSTONE_BARS, lint: null, meter });
+  const ev = await host.analyze(v.code, {
+    mode: "capstone",
+    bars: MAX_CAPSTONE_BARS,
+    lint: null,
+    meter,
+    ...(prelude === undefined ? {} : { prelude }),
+  });
   if (!ev.ok) return null;
   const full = normalize(ev, { meter });
   const bars = pieceBars(v.code, full.all);
@@ -32,6 +39,7 @@ export async function musicOf(
 export function useCoverMusic(
   ref: { sketchId: string; sketchVersion: number } | null,
   flavour: FlavourId | null,
+  prelude?: string,
 ) {
   const sketch = useQuery({
     ...apiQuery("sketches.get", { params: { id: ref?.sketchId ?? "none" } }),
@@ -40,8 +48,14 @@ export function useCoverMusic(
   });
   const version = ref ? sketch.data?.versions.find((x) => x.version === ref.sketchVersion) : undefined;
   const music = useQuery({
-    queryKey: ["cover-music", ref?.sketchId ?? null, ref?.sketchVersion ?? null, flavour] as const,
-    queryFn: () => musicOf(version as SketchVersion, flavour),
+    queryKey: [
+      "cover-music",
+      ref?.sketchId ?? null,
+      ref?.sketchVersion ?? null,
+      flavour,
+      ...(prelude === undefined ? [] : [prelude]),
+    ] as const,
+    queryFn: () => musicOf(version as SketchVersion, flavour, prelude),
     enabled: version !== undefined,
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: 30 * 60_000,

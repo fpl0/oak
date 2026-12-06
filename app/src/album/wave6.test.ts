@@ -35,6 +35,7 @@ const metas = capstones.map((c) => ({
 }));
 const track = (capstoneId: string, over: Partial<AlbumTrack> = {}): AlbumTrack => ({
   id: `trk_${capstoneId}`,
+  walkthroughId: null,
   capstoneId: capstoneId as never,
   sketchId: null,
   side: "A",

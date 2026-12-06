@@ -9,6 +9,8 @@ import { Check, ChevronDown, Download, Lock, Pause, Pencil, Play, X } from "luci
 import { useEffect, useId, useRef, useState } from "react";
 import "./cover.css";
 import { useCapstoneContent } from "../capstone/content.ts";
+import { exportErrorText } from "../capstone/export.ts";
+import { callApi } from "../lib/api.ts";
 import { FLAVOUR_LABEL, formatDate, formatDuration } from "../lib/format.ts";
 import { usePageTitle } from "../lib/nav.ts";
 import {
@@ -36,6 +38,7 @@ import { AlbumCover } from "../ui/AlbumCover.tsx";
 import { Button, buttonClass, IconButton } from "../ui/kit/Button.tsx";
 import { Chip, Page, Skeleton } from "../ui/kit/basics.tsx";
 import { ErrorState } from "../ui/kit/QueryState.tsx";
+import { renderWalkthroughTrack, WalkthroughFilesError } from "../walkthrough/album-render.ts";
 import { albumSides, audioFileName, runtime, type Slot, sideARecord } from "./model.ts";
 import { useCoverMusic } from "./music.ts";
 import { ShelfDrawer } from "./ShelfDrawer.tsx";
@@ -94,9 +97,27 @@ export function AlbumPage() {
   // (each plays its frozen release once through on the song player).
   const qc = useQueryClient();
   const audio = useRef<HTMLAudioElement>(null);
+  const renderAbort = useRef<AbortController | null>(null);
+  const renderAudio = useRef<HTMLAudioElement | null>(null);
+  const renderUrl = useRef<string | null>(null);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const disposeRender = () => {
+    renderAbort.current?.abort();
+    if (renderUrl.current) URL.revokeObjectURL(renderUrl.current);
+    renderUrl.current = null;
+  };
+  useEffect(
+    () => () => {
+      renderAudio.current?.pause();
+      disposeRender();
+    },
+    [],
+  );
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [queue, setQueue] = useState<Playing[]>([]);
   const play = (p: Playing | null) => {
+    disposeRender();
+    setRenderError(null);
     const el = audio.current;
     const was = playing;
     setPlaying(p);
@@ -115,6 +136,30 @@ export function AlbumPage() {
     }
     if (!el) return;
     pauseOtherAudio(el);
+    const walkthroughId = tracks.find((t) => t.id === p.trackId)?.walkthroughId;
+    if (walkthroughId) {
+      renderAudio.current = el;
+      el.pause();
+      const ctrl = new AbortController();
+      renderAbort.current = ctrl;
+      void (async () => {
+        const source = await callApi("album.source", { params: { id: p.trackId, v: String(p.version) } });
+        ctrl.signal.throwIfAborted();
+        const piece = await renderWalkthroughTrack(walkthroughId, source, { signal: ctrl.signal });
+        ctrl.signal.throwIfAborted();
+        renderUrl.current = URL.createObjectURL(piece.wavBlob());
+        el.src = renderUrl.current;
+        await el.play();
+        if (renderAbort.current === ctrl) renderAbort.current = null;
+      })().catch((e) => {
+        if (!ctrl.signal.aborted) {
+          setRenderError(e instanceof WalkthroughFilesError ? e.message : exportErrorText(e));
+          setPlaying(null);
+          setQueue([]);
+        }
+      });
+      return;
+    }
     el.src = albumAudioUrl(p.trackId, p.version);
     void el.play().catch(() => setPlaying(null));
   };
@@ -198,7 +243,7 @@ export function AlbumPage() {
     ...ordered.flatMap((t) => {
       const d = detailOf.get(t.id);
       const v = d?.versions.find((x) => x.version === t.currentVersion);
-      return v?.hasAudio ? [{ trackId: t.id, version: v.version }] : [];
+      return v && (v.hasAudio || t.walkthroughId) ? [{ trackId: t.id, version: v.version }] : [];
     }),
     ...songRows.map(({ track, release }) => ({
       trackId: track.id,
@@ -218,11 +263,11 @@ export function AlbumPage() {
   const finishedAt = completion.data?.stage === "complete" ? completion.data.completedAt : null;
   // Wave 7: Side B (the track capstones) beside Side A, and the whole course complete (session 259).
   const sideB = tracks.some((t) => t.side === "B");
-  const courseComplete =
-    wholeCourse.data?.stage === "complete" || (whole.record !== null && whole.record.complete);
+  const courseComplete = wholeCourse.data?.stage === "complete" || whole.record?.complete;
 
   return (
     <Page>
+      {renderError && <p role="alert">{renderError}</p>}
       {/* biome-ignore lint/a11y/useMediaCaption: instrumental recordings of the learner's own pieces. */}
       <audio
         ref={audio}
@@ -233,7 +278,12 @@ export function AlbumPage() {
         }}
         onPause={() => {
           // A song of the queue plays on the song player, which pauses this element when it starts.
-          if (audio.current?.ended || playing?.song) return;
+          if (
+            audio.current?.ended ||
+            playing?.song ||
+            (renderAbort.current && !renderAbort.current.signal.aborted)
+          )
+            return;
           if (playing && audio.current?.paused) setPlaying(null);
         }}
         className="hidden"
@@ -691,8 +741,8 @@ function SlotRow({
         <Button
           size="sm"
           variant={isPlaying ? "primary" : "secondary"}
-          disabled={!v?.hasAudio}
-          title={v?.hasAudio ? undefined : "No recording of this version yet"}
+          disabled={!v || (!v.hasAudio && !t.walkthroughId)}
+          title={v?.hasAudio || t.walkthroughId ? undefined : "No recording of this version yet"}
           aria-label={isPlaying ? `Stop ${t.title}` : `Play ${t.title}`}
           icon={
             isPlaying ? <Pause aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />

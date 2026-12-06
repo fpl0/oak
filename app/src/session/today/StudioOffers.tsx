@@ -9,9 +9,11 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Compass, Shuffle } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { bandMeter, bands } from "../../../../content/bands/index.ts";
+import { walkthroughAccess } from "../../../../content/walkthroughs/derive.ts";
+import { walkthroughs } from "../../../../content/walkthroughs/index.ts";
 import { useContent } from "../../lib/content.ts";
 import { errorWords } from "../../lib/error-words.ts";
-import { useSketchCreate, useSketches } from "../../lib/queries.ts";
+import { useCourseProgress, useSketchCreate, useSketches } from "../../lib/queries.ts";
 import { toolName } from "../../lib/tool-label.ts";
 import { useCatalogs } from "../../studio/catalog/catalog-queries.ts";
 import {
@@ -25,6 +27,7 @@ import { useSketchDetails, useUnlockedSet } from "../../studio/queries.ts";
 import { toolDemo } from "../../toolbox/demos.ts";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
 import { toast } from "../../ui/kit/Toast.tsx";
+import { useWalkthroughs } from "../../walkthrough/queries.ts";
 import { currentSessionId } from "../store.ts";
 import type { TodayState } from "../today-model.ts";
 import {
@@ -58,6 +61,8 @@ const KINDS_WITHOUT_DEMO = new Set(["template", "feature", "lens"]);
 export function StudioOffers({ state, day }: { state: TodayState; day: string }) {
   const navigate = useNavigate();
   const content = useContent();
+  const walks = useWalkthroughs();
+  const progress = useCourseProgress();
   const { unlocked } = useUnlockedSet();
   const light = LIGHT_DAY_STATES.includes(state);
   // The Band style is offered about one light day in four: only then are the sketches' versions read.
@@ -91,7 +96,24 @@ export function StudioOffers({ state, day }: { state: TodayState; day: string })
     ? new Set(STUDIO_FLAVOURS.map((f) => f.id))
     : used;
 
+  const completed = new Set(
+    (progress.data?.lessons ?? []).filter((l) => l.status === "completed").map((l) => l.lessonId),
+  );
   const offers = studioOffers({
+    walkthroughs: walkthroughs.flatMap((def) => {
+      const status = walks.data?.find((w) => w.id === def.id);
+      return status
+        ? [
+            {
+              id: def.id,
+              open: walkthroughAccess(def, unlocked, completed).open,
+              fetched: status.fetched,
+              inProgress: status.progress !== null && status.progress.finishedAt === null,
+              finished: status.progress?.finishedAt != null,
+            },
+          ]
+        : [];
+    }),
     state,
     day,
     playableTools: playable,
@@ -131,6 +153,28 @@ export function StudioOffers({ state, day }: { state: TodayState; day: string })
   };
 
   const line = (o: StudioOffer) => {
+    if (o.kind === "walkthrough") {
+      const def = walkthroughs.find((w) => w.id === o.id);
+      if (!def) return null;
+      return (
+        <Row
+          key="walkthrough"
+          kind="walkthrough"
+          icon={<Compass aria-hidden className="size-4 shrink-0 text-text-3" />}
+        >
+          <Link
+            to="/walkthrough/$id"
+            params={{ id: o.id }}
+            className="text-sm text-link hover:underline"
+            data-testid="studio-offer-line"
+          >
+            {o.resume
+              ? STUDIO_OFFER_WORDS.walkthroughResume(def.title)
+              : STUDIO_OFFER_WORDS.walkthroughNew(def.title, def.creator)}
+          </Link>
+        </Row>
+      );
+    }
     if (o.kind === "just-play") {
       const tool = tools?.find((t) => t.id === o.toolId);
       if (!tool) return null;

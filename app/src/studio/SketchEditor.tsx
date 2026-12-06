@@ -846,6 +846,7 @@ export function SketchEditor({ sketch, tutorSubject, extraNames, prelude }: Sket
                 id={`studio${id.replace(/[^a-z0-9]/gi, "").slice(-10)}`}
                 code={seed.code}
                 lessonCtx={lessonCtx}
+                {...(prelude === undefined ? {} : { prelude })}
                 lint={lintCtx}
                 views={["roll", "staff"]}
                 band={bandSetup}

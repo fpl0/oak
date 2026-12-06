@@ -226,7 +226,15 @@ export class LibraryService {
    * side's `released` (a piece on the Shelf counts as finished, PLAN §10 call 1).
    */
   album(): Album {
-    const all = this.#repos.album.tracks();
+    const links = new Map(
+      this.#repos.db
+        .query<{ track_id: string; walkthrough_id: string }, []>(
+          "SELECT track_id, walkthrough_id FROM walkthrough_tracks",
+        )
+        .all()
+        .map((r) => [r.track_id, r.walkthrough_id]),
+    );
+    const all = this.#repos.album.tracks().map((t) => ({ ...t, walkthroughId: links.get(t.id) ?? null }));
     const sides = ALBUM_SIDES.map((side) => {
       const caps = new Set<string>(side.capstones);
       return {
@@ -325,7 +333,16 @@ export class LibraryService {
   track(id: string): AlbumTrackDetail {
     const t = this.#repos.album.track(id);
     if (t === null) throw notFound(`track ${id}`);
-    return { ...t, versions: this.#repos.album.versions(id).map((v) => this.#withTakes(v)) };
+    const link = this.#repos.db
+      .query<{ walkthrough_id: string }, [string]>(
+        "SELECT walkthrough_id FROM walkthrough_tracks WHERE track_id = ?",
+      )
+      .get(id);
+    return {
+      ...t,
+      walkthroughId: link?.walkthrough_id ?? null,
+      versions: this.#repos.album.versions(id).map((v) => this.#withTakes(v)),
+    };
   }
 
   /**

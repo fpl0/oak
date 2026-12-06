@@ -137,6 +137,8 @@ export interface WorkbenchProps {
   /** Initial (clean) code. A later change of this prop replaces the editor text. */
   code: string;
   lessonCtx: LessonCtx;
+  /** The creator helper realm used for analysis of a walkthrough sketch. */
+  prelude?: string;
   lint: LintContext;
   /** Which music views to show, in order. Default roll + staff. */
   views?: MusicView[];
@@ -438,6 +440,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const jazzGlyphs =
     props.source !== null && (props.lint.unlocked as ReadonlySet<string>).has(JAZZ_GLYPHS_TOOL);
   const analysis = useAnalysis(grader, code, {
+    ...(props.prelude === undefined ? {} : { prelude: props.prelude }),
     bandHeard,
     bars: loopBars,
     meter: props.lessonCtx.meter,
