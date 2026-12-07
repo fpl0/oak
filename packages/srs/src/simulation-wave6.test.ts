@@ -261,8 +261,11 @@ describe("§7.4 over the whole core with the U12–U17 families and decks", () =
     // last cards are dealt after it (measured: 0 at 15 minutes, up to 31 of 341 at 20 and 25; 1 at most at the end
     // of the run). Oak 2.0 W2 (191 sessions): 0 at 15 minutes, up to 15 at 20 and 25, none at the end of the run;
     // with the run still 300 days long its tail after the core was 8 days shorter and 20 d4 ended with 11.
+    // Foundation pass (decision 156: spelled-interval and inversion cards from U12.L06, applied °7 cards from
+    // U15.L04, I7-vs-V7 cards from U11.L04; 353 cards): 0 at 15 minutes, up to 15 at 20 and 25 except 20 d4 with 42,
+    // and 4 of them still undealt at the end of the run (every other run 0).
     for (const { t, seed, s, w } of written) {
-      expect([t, seed, w.deckPendingAtEnd <= 40]).toEqual([t, seed, true]);
+      expect([t, seed, w.deckPendingAtEnd <= 45]).toEqual([t, seed, true]);
       expect([t, seed, s.deckPending.atEnd <= 5]).toEqual([t, seed, true]);
       expect(s.factCards).toBeGreaterThanOrEqual(cards - 5);
     }

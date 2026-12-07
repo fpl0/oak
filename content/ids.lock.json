@@ -8028,7 +8028,11 @@
     },
     {
       "id": "U13.L04/give-it-a-second-beat",
-      "kind": "exercise"
+      "kind": "exercise",
+      "retiredAt": "foundation",
+      "supersededBy": [
+        "U13.L04/read-the-sway"
+      ]
     },
     {
       "id": "U13.L04/read-the-sway",
