@@ -219,6 +219,17 @@ describe("degree = n + 1, everywhere it is claimed", () => {
     expect(await midis(r.code, r.bars)).toEqual([5, 3, 2, 1].map((d) => degMidi(60, d, -1)));
   });
 
+  test("U03.L03 S3: the span is 5 7 1 3 in quarters, then 5 and the high 1 in halves, over two bars", async () => {
+    const span = U03L03.steps.find((s) => s.id === "S3")?.example;
+    if (!span) throw new Error("U03.L03 S3: no example");
+    expect(span.bars).toBe(2);
+    const r = await evalHeadless(span.code, span.bars);
+    const notes = r.events.filter((e) => e.midi !== null).sort((a, b) => rat(a.begin) - rat(b.begin));
+    expect(notes.map((e) => e.midi)).toEqual([-3, -1, 0, 2, 4, 7].map((k) => nMidi(60, k)));
+    // Familiar lengths only: four quarters, then two halves (no triplets before U13.L05).
+    expect(notes.map((e) => rat(e.end) - rat(e.begin))).toEqual([1 / 4, 1 / 4, 1 / 4, 1 / 4, 1 / 2, 1 / 2]);
+  });
+
   test("U03.L04: `0 .. 7` then `7 .. 0` is home to home and back, 16 notes", async () => {
     const r = refOf(exOf(U03L04, "up-and-back-down"));
     const up = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => nMidi(60, k));
