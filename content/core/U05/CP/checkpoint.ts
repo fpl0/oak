@@ -92,7 +92,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U05"],
   gated: ["C01", "C02", "C03", "C04", "C05", "N04", "N05"],
   levelSetting: ["E08"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "staff-write",
@@ -161,7 +161,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       version: 1,
       role: "checkpoint",
       prompt:
-        "C, Am, F and G play in root position over their roots, so the notes jump. Rewrite the chords with the same letters so that at every change, G back to C included, no note moves more than three half steps. Inversions are welcome.",
+        "C, Am, F and G play in root position over their roots, so the notes jump. Rewrite the chords with the same letters so that at every change, G back to C included, no note moves more than three half steps. Rearrange the upper three notes freely. The bass keeps each root lowest, so every chord stays in root position.",
       skills: [
         { skill: "C01", w: 0.3 },
         { skill: "C04", w: 0.2 },
