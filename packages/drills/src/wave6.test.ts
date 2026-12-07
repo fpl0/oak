@@ -499,7 +499,7 @@ describe("golden: chromatic degrees (U15.L01)", () => {
   test("the ladder: 4 ♯4 5 6 ♭7 7 1, then ♭3 ♭6, then ♭2 ♯5 ♯1; never ♯4 and ♭5 on one pad", () => {
     const def = fam("fam.deg.fet-chromatic");
     expect(def.levels.map((l) => l.categories.length)).toEqual([7, 10, 14, 14]);
-    expect(def.levels[0]?.categories.sort()).toEqual(
+    expect(def.levels[0]?.categories ? [...def.levels[0].categories].sort() : undefined).toEqual(
       ["deg.s4", "deg.b7", "deg.4", "deg.5", "deg.6", "deg.7", "deg.1"].sort(),
     );
     expect(def.categories.map((c) => c.id)).not.toContain("deg.b5");
