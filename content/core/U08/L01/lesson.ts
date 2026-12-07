@@ -62,7 +62,7 @@ const ROOT_BASS = {
 
 export default defineLesson({
   id: "U08.L01",
-  version: 4,
+  version: 5,
   title: "Roots Down Low",
   objective:
     "I can write a bass line that plays each chord's root on its downbeat, in degrees or from chord names.",

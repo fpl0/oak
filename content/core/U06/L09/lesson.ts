@@ -76,7 +76,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L09",
-  version: 4,
+  version: 5,
   title: "Chord Dictation Workshop",
   objective:
     "I can take down a chord loop by ear: the bass first, then each chord's quality, then its Roman numeral.",
@@ -123,7 +123,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Take the loop down in three passes. First the bass: the degree under each chord. Then each chord's colour: major or minor. Then the numerals: the bass gives the degree, the colour gives upper or lower case.",
+          "Take the loop down in three passes. First the bass: the degree under each chord. Then each chord's colour: major or minor. Then the numerals: every chord here stands on its root, so the bass gives the degree and the colour gives upper or lower case.",
         skills: [{ skill: "E09", w: 1 }],
         hints: [
           { text: "Sing the lowest note of each chord, and find home first." },
