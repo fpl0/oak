@@ -39,7 +39,7 @@ const NOTE_FEEDBACK = {
 
 export default defineLesson({
   id: "U02.L03",
-  version: 5,
+  version: 6,
   title: "Half & Whole Steps",
   objective:
     "I can find half and whole steps on the keyboard and name a black key as a sharp or a flat of its neighbours.",
@@ -397,7 +397,7 @@ export default defineLesson({
         ],
         hints: ladder(
           "The riff needs one note on a black key, and yours uses white keys only. Which of its notes could slide to a black key next to it?",
-          "A `#` after the letter raises a note by a half step and a `b` lowers it. Try it on one note of your riff: an `e4` becomes `eb4`, an `a4` becomes `bb4`.",
+          "A `#` after the letter raises a note by a half step and a `b` lowers it. Try it on one note of your riff: an `e4` becomes `eb4`, or an `a4` becomes `ab4`.",
           "End bar 1 on `bb4`, the black key below `b4`, and start bar 2 on `a4`: `<[c4 e4 g4 bb4] [a4 g4 f4 c4]>`. Over the band, the `bb4` sags into the `a4`.",
         ),
         tests: [
