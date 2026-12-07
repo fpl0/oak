@@ -284,6 +284,10 @@ export const melDictation: Generator = {
       answerFromBar: m.cueBars,
       answerBars: m.bars,
       answerKey: { key: m.key, octave: m.octave },
+      // Written on the staff (levels 7–9), every length is one value the staff writes (a quarter, an eighth of a
+      // pair, a half; the end of the line is a rest), so the lengths are graded as "Read it" grades them: a half
+      // note and a quarter followed by a rest are different answers. The code levels (4–6) keep onsets and pitches.
+      ...(ui === "staff-input" ? { gradeDurations: true } : {}),
     });
   },
 };

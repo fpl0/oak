@@ -291,7 +291,12 @@ export default defineLesson({
           "Sweet means 3, the major pentatonic. With ♭3, listen between 4 and 5: the blues scale squeezes ♭5 in there.",
           "Hum C, then F and G. Does the lick pass through a note between them?",
         ),
-        srs: [{ family: "fam.key.scale-spell", mode: "review-if-due" }],
+        // The sound by ear (`fam.key.mode` level 2: riffs in each scale over home) and the spelling of the blues
+        // scale (`fam.key.scale-spell`), which this lesson also teaches.
+        srs: [
+          { family: "fam.key.mode", mode: "review-if-due" },
+          { family: "fam.key.scale-spell", mode: "review-if-due" },
+        ],
         tests: [],
         parts: [
           {

@@ -17,7 +17,7 @@ import {
 } from "./engine.ts";
 import { SCHEMA_LOOPS } from "./gen/harmony.ts";
 import { intervalSemis } from "./gen/interval.ts";
-import { CLIMBS, MODE_VAMPS } from "./gen/key.ts";
+import { CLIMBS, MODE_VAMPS, SCALE_COLOURS } from "./gen/key.ts";
 import { gradeAnswer, gradeCodeTrial } from "./grade.ts";
 import { degreeSemis, keysFor, parseDegree } from "./kernel.ts";
 import { trialSeed } from "./rng.ts";
@@ -256,7 +256,8 @@ async function checkAnswer(
       const scale = tonalScale(key as KeySpec).map((n) => Note.chroma(n));
       for (const m of await midisOf("mel")) expect(scale).toContain(((m % 12) + 12) % 12);
       // A vamp in its mode; "which minor" tunes (level 2) over their own scale.
-      const mode = MODE_VAMPS[trial.category]?.mode ?? CLIMBS[trial.category];
+      const mode =
+        MODE_VAMPS[trial.category]?.mode ?? CLIMBS[trial.category] ?? SCALE_COLOURS[trial.category];
       expect(mode).toBe((key as KeySpec).mode);
       break;
     }
