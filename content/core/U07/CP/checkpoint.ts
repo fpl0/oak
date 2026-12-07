@@ -129,7 +129,9 @@ const PAGE_MATCHER: Matcher = {
   m: "all",
   of: [
     { m: "melody", pitch: "absolute", wPitch: 0.8, wRhythm: 0.2, rhythmTol: [1, 16], track: "mel" },
-    { m: "rhythm", tol: [1, 16], durations: false, perRole: false, displacementCredit: 0.5, tracks: ["mel"] },
+    // Lengths count: a held note is not a note and a rest (the half notes and the dotted half are read off the
+    // page; the dot is taught in U07.L09). The chords' octave stays free (`pcset`).
+    { m: "rhythm", tol: [1, 16], durations: true, perRole: false, displacementCredit: 0.5, tracks: ["mel"] },
     { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] },
   ],
 };
@@ -153,7 +155,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U07"],
   gated: ["M02", "M03", "M04", "M05", "M06", "M07", "M09", "M10", "N07", "F01"],
   levelSetting: ["V04"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "code-modify",
@@ -255,10 +257,14 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "dictation",
       id: "from-the-page",
-      version: 1,
+      version: 2,
       role: "checkpoint",
+      // Every member must be right: the rhythm matcher docks a wrong length only a little (a fifth of its
+      // score), so at the dictation default a note and a rest still passed for a held note. As U07.L09 S3 does
+      // with its exact match, the page is read in pitch, beat and length.
+      pass: 1,
       prompt:
-        "Read the page: a tune in 3/4 with a one-beat pickup, chords C | F | G | C. Write the tune on the `mel` line in `n`, in C major, with the pickup at the end of bar 0. Write the chords on the `chords` line as stacks, one a bar, with a rest in bar 0.",
+        "Read the page: a tune in 3/4 with a one-beat pickup, chords C | F | G | C. Write the tune on the `mel` line in `n`, in C major, each note as long as the page shows, the pickup at the end of bar 0. Write the chords on the `chords` line as stacks, one a bar, resting in bar 0.",
       skills: [
         { skill: "N07", w: 0.5 },
         { skill: "M10", w: 0.5 },
@@ -279,6 +285,26 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       tests: [
         { name: "reference", response: { code: fromPage(WALTZ) }, expect: "pass" },
         {
+          name: "the chords an octave up",
+          response: {
+            code: fromPage(
+              WALTZ,
+              'chords: n("<~ [7,9,11] [10,12,14] [11,13,15] [7,9,11]>").scale("C3:major").s("piano").gain(.6)',
+            ),
+          },
+          expect: "pass",
+        },
+        {
+          name: "the held notes written with `_`, the dotted half as a bare note",
+          response: { code: fromPage("<[~ ~ 4] [2 _ 4] [5 _ 3] [4 _ 1] 0>") },
+          expect: "pass",
+        },
+        {
+          name: "the lengths as weights of six",
+          response: { code: fromPage("<[~@4 4@2] [2@4 4@2] [5@4 3@2] [4@4 1@2] [0@6]>") },
+          expect: "pass",
+        },
+        {
           name: "held notes written with rests, the chords an octave up",
           response: {
             code: fromPage(
@@ -286,7 +312,14 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
               'chords: n("<~ [7,9,11] [10,12,14] [11,13,15] [7,9,11]>").scale("C3:major").s("piano").gain(.6)',
             ),
           },
-          expect: "pass",
+          expect: "fail",
+          feedback: ["rhythm.duration"],
+        },
+        {
+          name: "the dotted half read as a half note and a rest",
+          response: { code: fromPage("<[~ ~ 4] [2@2 4] [5@2 3] [4@2 1] [0@2 ~]>") },
+          expect: "fail",
+          feedback: ["rhythm.duration"],
         },
         {
           name: "unchanged",
