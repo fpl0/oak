@@ -447,6 +447,8 @@ export const notRead: Generator = {
       answerTrack: "mel",
       answerFromBar: 0,
       answerBars: 2,
+      // A half note is not a quarter and a rest (U01.L05): the lengths on the staff are graded too.
+      gradeDurations: true,
       prompt: "Write these two bars as code.",
     });
   },

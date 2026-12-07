@@ -153,8 +153,15 @@ export const isolated: Generator = {
     const down = dir === "down" || (dir === "any" && ctx.rng.next() < 0.5);
     const harmonic = dir === "harmonic";
     const rootMidi = down ? ctx.rng.int(lo + semis, hi) : ctx.rng.int(lo, hi - semis);
-    const root = spellMidi(rootMidi, null);
-    const other = spellInterval(root, name === "TT" ? ctx.rng.pick(["A4", "d5"]) : name, down);
+    const spelledAs = name === "TT" ? ctx.rng.pick(["A4", "d5"]) : name;
+    let root = spellMidi(rootMidi, null);
+    let other = spellInterval(root, spelledAs, down);
+    // A double accidental is never taught in the core (Ab + m2 would be B𝄫): the root's other spelling then
+    // (G# + m2 = A). The sound is the same; only the names shown with it change.
+    if (Math.abs(other.alt) > 1) {
+      root = enharmonic(root);
+      other = spellInterval(root, spelledAs, down);
+    }
     const sound = pickSound(ctx);
     const pat = harmonic ? chordOf([root.code, other.code]) : line([root.code, other.code]);
     const piece = buildPiece({
@@ -170,6 +177,15 @@ export const isolated: Generator = {
     });
   },
 };
+
+/** The other spelling of a note with one accidental: C# ↔ Db, Bb ↔ A#. A natural note is returned as it is. */
+function enharmonic(note: Spelled): Spelled {
+  if (note.alt === 0) return note;
+  const letter = LETTERS[
+    mod(LETTERS.indexOf(note.letter as (typeof LETTERS)[number]) + note.alt, 7)
+  ] as string;
+  return spellAs(note.midi, pcName(letter, mod(note.midi - parsePc(letter).pc + 6, 12) - 6));
+}
 
 // --- int.spell ----------------------------------------------------------------------------------
 
@@ -216,12 +232,19 @@ export const spellIv: Generator = {
     const cue = cueOf(ctx, { replays: -1 });
     const cat = ctx.category;
     const accidentalRoots = cat === "accidental-roots";
+    const alts = accidentalRoots ? [-1, 1] : [0];
     const letter = ctx.rng.pick(LETTERS as unknown as string[]);
-    const alt = accidentalRoots ? ctx.rng.pick([-1, 1]) : 0;
-    const rootPc = pcName(letter, alt);
+    const alt = accidentalRoots ? ctx.rng.pick(alts) : 0;
     const iv = ctx.rng.pick(spellPool(cat));
     const down = cat === "below" || (cat === "tritone" && ctx.rng.next() < 0.5);
-    const root = spellAs(tonicMidi(rootPc, 4), rootPc);
+    // Double and triple accidentals are never taught in the core (G# + A2 would be A𝄪, Cb + d7 B♭𝄫): when the
+    // answer needs one, another root of the category that spells this interval with one accidental at most
+    // (Bb + A2 = C#, C# + d7 = Bb). The interval stays as drawn, so every quality keeps its share.
+    const rootOf = (l: string, a: number): Spelled => spellAs(tonicMidi(pcName(l, a), 4), pcName(l, a));
+    const readable = (r: Spelled): boolean => Math.abs(spellInterval(r, iv, down).alt) <= 1;
+    let root = rootOf(letter, alt);
+    if (!readable(root))
+      root = ctx.rng.pick(LETTERS.flatMap((l) => alts.map((a) => rootOf(l, a))).filter(readable));
     const answer = spellInterval(root, iv, down);
     const words = INTERVAL_WORDS[iv] ?? iv;
     return silentTrial(

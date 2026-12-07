@@ -187,13 +187,14 @@ export function parseScaleArg(arg: string): { key: KeySpec; octave: number } | n
 }
 
 export type ParsedCode =
-  | { ok: true; events: { t: number; midi: number | null; v: string }[] }
+  | { ok: true; events: { t: number; d: number; midi: number | null; v: string }[] }
   | { ok: false; error: string };
 
 /**
  * Reads a learner answer: either a bare mini-notation string ("x ~ x x"), or code lines with
- * `note("…")`, `n("…").scale("…")` or `s("…")`. Returns the onsets of `bars` cycles (in cycles) and
- * their MIDI (`null` for drums and bare strings). `fallbackScale` resolves `n` without `.scale()`.
+ * `note("…")`, `n("…").scale("…")` or `s("…")`. Returns the onsets of `bars` cycles (in cycles), their
+ * lengths (`d`, in cycles: the slot a step fills, so `c4@2` and `c4 _` last twice as long as `c4 ~`) and their
+ * MIDI (`null` for drums and bare strings). `fallbackScale` resolves `n` without `.scale()`.
  */
 export function parseMiniCode(
   text: string,
@@ -202,11 +203,11 @@ export function parseMiniCode(
 ): ParsedCode {
   try {
     const calls = [...text.matchAll(/\b(note|n|s|sound)\(\s*"([^"]*)"\s*\)((?:\.\w+\([^)]*\))*)/g)];
-    const out: { t: number; midi: number | null; v: string }[] = [];
+    const out: { t: number; d: number; midi: number | null; v: string }[] = [];
     if (calls.length === 0) {
       const bare = text.trim().replace(/^"|"$/g, "");
       for (const e of query(parseMini(bare), bars))
-        out.push({ t: e.onset[0] / e.onset[1], midi: null, v: e.v });
+        out.push({ t: e.onset[0] / e.onset[1], d: e.dur[0] / e.dur[1], midi: null, v: e.v });
       return { ok: true, events: out };
     }
     for (const c of calls) {
@@ -226,7 +227,7 @@ export function parseMiniCode(
           if (!scale) return { ok: false, error: "`n` needs `.scale()`" };
           midi = stepToMidi(e.v, scale.key, scale.octave);
         }
-        out.push({ t: e.onset[0] / e.onset[1], midi, v: e.v });
+        out.push({ t: e.onset[0] / e.onset[1], d: e.dur[0] / e.dur[1], midi, v: e.v });
       }
     }
     out.sort((a, b) => a.t - b.t || (a.midi ?? -1) - (b.midi ?? -1));

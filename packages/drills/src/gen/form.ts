@@ -83,7 +83,10 @@ function arrange(ctx: GenCtx, key: KeySpec, bars: readonly Bar[], opts: { melOct
 
 // --- fam.frm.sections ---------------------------------------------------------------------------
 
-/** A 4-bar section: the A (verse) material and the B (bridge or chorus) material, contrasting in harmony and contour. */
+/**
+ * A 4-bar section: the A (verse) material and the B (bridge or chorus) material, contrasting in harmony and
+ * contour. A strong B also has full drums and its melody a 3rd higher; whether it is strong never depends on the form.
+ */
 function sectionA(): Bar[] {
   return [
     { chord: rn("1", "maj"), mel: [0, 2, 4, 2], drums: "light" },
@@ -174,7 +177,9 @@ export const formSections: Generator = {
       form = cat;
       options = [...FORMS];
       const A = sectionA();
-      const B = sectionB(cat === "verse-chorus");
+      // B's arrangement (full drums, hats and a melody lifted a 3rd, or the A's light texture) is drawn apart
+      // from the answer: each form comes with both, so only the order of the sections tells them apart.
+      const B = sectionB(ctx.rng.next() < 0.5);
       bars = (form === "AABA" ? [A, A, B, A] : [A, B, A, B]).flat();
     }
     const piece = arrange(ctx, key, bars);
