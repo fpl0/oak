@@ -126,7 +126,7 @@ const MELODIC = { tonic: "A", mode: "melodic minor" } as const;
 
 export default defineLesson({
   id: "U10.L08",
-  version: 4,
+  version: 5,
   title: "Melodic Minor",
   objective:
     "I can tell natural, harmonic and melodic minor apart, and write a tune that climbs home through raised 6 and 7 and comes down in natural minor.",
