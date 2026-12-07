@@ -23,6 +23,8 @@ import {
   FLAT_ORDER,
   INTERVAL_NAMES,
   INTERVAL_ROWS,
+  INVERSION_ROWS,
+  INVERTED_NAMES,
   KEY_SIGNATURES,
   MAJOR_SIGNATURES,
   MINOR_CHORDS,
@@ -31,14 +33,17 @@ import {
   MINOR_TRIADS,
   NUMERAL_CHORDS,
   NUMERALS,
+  octaveUp,
   PENDING_DECKS,
   RELATIVE_PAIRS,
   SCALE_DEGREE_ROWS,
   SCALE_DEGREES,
   SCALE_SPELLING_ROWS,
   SHARP_ORDER,
+  SPELLED_INTERVAL_ROWS,
   STAFF_NAMES,
   signatureText,
+  spelledIntervalId,
   TRIAD_ROWS,
   TRIAD_SPELLINGS,
   TWELVE_BAR,
@@ -48,6 +53,11 @@ import {
 } from "./index.ts";
 
 const lessons = new Set(units.flatMap((u) => u.lessons.map((l) => l.id as string)));
+const intCredit = (deck: FactDeck, id: string, t: string) => {
+  const c = deck.cards.find((x) => x.id === id) as FactDeck["cards"][number];
+  expect([id, c !== undefined]).toEqual([id, true]);
+  return bindDeck(deck).grade(c, { text: [t] }, 1000).credit;
+};
 const QUALITY: Record<string, string> = {
   "": "maj",
   m: "min",
@@ -203,33 +213,135 @@ describe("fact decks", () => {
     expect(() => defineDeck(INTERVAL_NAMES)).not.toThrow();
     expect(decks.map((d) => d.id as string)).toContain(INTERVAL_NAMES.id);
     expect(INTERVAL_NAMES.newPerDay).toBe(1);
-    for (const [name, semis, code, , gate] of INTERVAL_ROWS) {
+    for (const [name, semis, code] of INTERVAL_ROWS) {
       const info = theory.intervalOf(60, 60 + semis);
       expect([name, info.semitones]).toEqual([name, semis]);
       if (name !== "TT") expect([name, info.name]).toEqual([name, name]);
       else expect(info.tritone).toBe(true);
       expect([code, theory.parseStrudelInterval(code)?.semitones]).toEqual([code, semis]);
-      const semisCard = INTERVAL_NAMES.cards.find((c) => c.id === `fact.int.semis-${semis}`);
-      expect(semisCard?.gate).toBe(gate);
       // The reverse direction (name → half steps) is dealt from U12.L06, where intervals come back.
       expect(INTERVAL_NAMES.cards.find((c) => c.id === `fact.int.${name}-semis`)?.gate).toBe("U12.L06");
     }
-    expect(INTERVAL_NAMES.cards.filter((c) => c.gate !== "U12.L06")).toHaveLength(18);
-    const grade = (id: string, t: string) => {
-      const c = INTERVAL_NAMES.cards.find((x) => x.id === id) as FactDeck["cards"][number];
-      return bindDeck(INTERVAL_NAMES).grade(c, { text: [t] }, 1000).credit;
-    };
+    // Sixteen naming cards and six `.transpose()` strings before U12.L06; the half steps and the inversions after.
+    expect(INTERVAL_NAMES.cards.filter((c) => c.gate !== "U12.L06")).toHaveLength(22);
     // Major and minor differ only in the letter's case: never forgiven.
-    expect(grade("fact.int.semis-4", "M3")).toBe(1);
-    expect(grade("fact.int.semis-4", "3M")).toBe(1);
-    expect(grade("fact.int.semis-4", "major 3rd")).toBe(1);
-    expect(grade("fact.int.semis-4", "m3")).toBe(0);
-    expect(grade("fact.int.semis-3", "M3")).toBe(0);
-    expect(grade("fact.int.semis-6", "4A")).toBe(1);
-    expect(grade("fact.int.semis-6", "tritone")).toBe(1);
-    expect(grade("fact.int.M3-semis", "4")).toBe(1);
-    expect(grade("fact.int.code-P5", "5P")).toBe(1);
-    expect(grade("fact.int.code-P5", "P5")).toBe(0);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-A4-Cs5", "M3")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-A4-Cs5", "3M")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-A4-Cs5", "major 3rd")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-A4-Cs5", "m3")).toBe(0);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-Fs4-A4", "M3")).toBe(0);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-Fs4-A4", "minor 3rd")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-F4-B4", "4A")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-F4-B4", "tritone")).toBe(1);
+    // F up to B is a 4th by its letters: d5 is the tritone spelled as a 5th (F up to C♭), as U04.CP holds it.
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-F4-B4", "d5")).toBe(0);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.M3-semis", "4")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.code-P5", "5P")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.code-P5", "P5")).toBe(0);
+  });
+
+  test("interval names: every naming card gives two spelled notes, and @oak/theory names the interval between them", () => {
+    const order = units.flatMap((u) => u.lessons.map((l) => l.id as string));
+    const at = (c: FactDeck["cards"][number]) => order.indexOf(c.gate ?? INTERVAL_NAMES.unlock.lesson);
+    const note = /\b([A-G])([♯♭]?)(\d)\b/g;
+    const ascii = (n: string) => n.replace("♯", "#").replace("♭", "b");
+    // AC1: no card names an interval from a count of half steps; the old "Which interval spans N half steps?" is gone.
+    for (const c of INTERVAL_NAMES.cards) {
+      const text = c.prompt.text ?? "";
+      expect([c.id, /spans? \d+ half steps?/i.test(text)]).toEqual([c.id, false]);
+      expect([c.id, c.id.startsWith("fact.int.semis-")]).toEqual([c.id, false]);
+    }
+    expect(SPELLED_INTERVAL_ROWS.length).toBeGreaterThanOrEqual(8);
+    expect(SPELLED_INTERVAL_ROWS.length).toBeLessThanOrEqual(16);
+    for (const [low, high, name, gate] of SPELLED_INTERVAL_ROWS) {
+      // The name is @oak/theory's, from the two spelled notes (letters for the number, half steps for the quality).
+      expect([low, high, theory.intervalBetween(low, high)]).toEqual([low, high, name]);
+      const c = INTERVAL_NAMES.cards.find(
+        (x) => x.id === spelledIntervalId(low, high),
+      ) as FactDeck["cards"][number];
+      expect([low, high, c?.gate]).toEqual([low, high, gate]);
+      // The prompt spells exactly these two notes, lower first, each with at most one sharp or flat.
+      const shown = [...(c.prompt.text ?? "").matchAll(note)].map((m) => ascii(m[0]));
+      expect([c.id, shown]).toEqual([c.id, [low, high]]);
+      for (const n of [low, high])
+        expect([n, /^[A-G][#b]?\d$/.test(n), /^(Cb|Fb|E#|B#)/.test(n)]).toEqual([n, true, false]);
+      // The card accepts the name (the tritone's card asks for "tritone", taught before the word augmented).
+      const accepted = [c.answer.text?.[0], ...(c.accept ?? []).map((a) => a.text?.[0])];
+      expect([c.id, accepted.includes(name)]).toEqual([c.id, true]);
+      // Augmented and diminished names wait for U05.L03; the tritone for U04.L03.
+      const augmented = /^[Ad]/.test(name);
+      if (augmented && c.answer.text?.[0] !== "tritone")
+        expect([c.id, at(c) >= order.indexOf("U05.L03")]).toEqual([c.id, true]);
+      if (augmented) expect([c.id, at(c) >= order.indexOf("U04.L03")]).toEqual([c.id, true]);
+    }
+    // Every size in the octave is named on some card before U05.L03.
+    const early = SPELLED_INTERVAL_ROWS.filter(([, , , gate]) => gate !== "U05.L03").map(([lo, hi]) =>
+      theory.intervalSemitones(theory.intervalBetween(lo, hi)),
+    );
+    expect([...new Set(early)].sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    // Roots from sharp and flat keys, not all on C.
+    const roots = new Set(SPELLED_INTERVAL_ROWS.map(([lo]) => lo.replace(/\d$/, "")));
+    expect(roots.size).toBeGreaterThanOrEqual(6);
+    // AC2: contrast pairs, both cards from U05.L03 on: equal half steps, different names.
+    const late = SPELLED_INTERVAL_ROWS.filter(([lo, hi]) => {
+      const c = INTERVAL_NAMES.cards.find(
+        (x) => x.id === spelledIntervalId(lo, hi),
+      ) as FactDeck["cards"][number];
+      return at(c) >= order.indexOf("U05.L03");
+    });
+    const pairs = late.flatMap(([lo, hi], i) =>
+      late
+        .slice(i + 1)
+        .filter(
+          ([lo2, hi2]) =>
+            theory.intervalSemitones(theory.intervalBetween(lo, hi)) ===
+              theory.intervalSemitones(theory.intervalBetween(lo2, hi2)) &&
+            theory.intervalBetween(lo, hi) !== theory.intervalBetween(lo2, hi2),
+        )
+        .map(
+          ([lo2, hi2]) =>
+            `${lo}-${hi} ${theory.intervalBetween(lo, hi)} / ${lo2}-${hi2} ${theory.intervalBetween(lo2, hi2)}`,
+        ),
+    );
+    expect(pairs).toEqual(["C4-Eb4 m3 / C4-D#4 A2", "E4-Bb4 d5 / E4-A#4 A4"]);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-C4-Ds4", "A2")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-C4-Ds4", "augmented 2nd")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-C4-Ds4", "m3")).toBe(0);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-E4-Bb4", "5d")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-E4-Bb4", "A4")).toBe(0);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.spelled-E4-As4", "d5")).toBe(0);
+  });
+
+  test("interval names: inversions (U12.L06) as @oak/theory turns the spelled interval over", () => {
+    expect(INVERSION_ROWS.length).toBeGreaterThanOrEqual(5);
+    const kinds = new Set<string>();
+    for (const [low, high, name] of INVERSION_ROWS) {
+      expect([low, high, theory.intervalBetween(low, high)]).toEqual([low, high, name]);
+      // Turned over: the upper note, then the lower one an octave up.
+      const turned = theory.intervalBetween(high, octaveUp(low));
+      expect([name, turned]).toEqual([name, theory.invertInterval(name)]);
+      expect([name, INVERTED_NAMES[name]]).toEqual([name, turned]);
+      const c = INTERVAL_NAMES.cards.find(
+        (x) => x.id === `fact.int.invert-${name}`,
+      ) as FactDeck["cards"][number];
+      expect([c.id, c.gate, c.answer.text]).toEqual([c.id, "U12.L06", [turned]]);
+      expect(c.prompt.text).toContain(`${octaveUp(low).replace("b", "♭")})`);
+      kinds.add(`${name[0]}${turned[0]}`);
+    }
+    // Major ↔ minor both ways, perfect stays perfect, augmented ↔ diminished.
+    expect([...kinds].sort()).toEqual(["Ad", "Mm", "PP", "mM"].sort());
+    const sum = INTERVAL_NAMES.cards.find((c) => c.id === "fact.int.invert-sum");
+    const nums = INVERSION_ROWS.map(([, , name]) => {
+      const a = theory.parseInterval(name) as theory.IntervalParts;
+      const b = theory.parseInterval(theory.invertInterval(name)) as theory.IntervalParts;
+      return a.num + b.num;
+    });
+    expect([sum?.gate, sum?.answer.text, [...new Set(nums)]]).toEqual(["U12.L06", ["9"], [9]]);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.invert-M3", "m6")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.invert-M3", "minor 6th")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.invert-M3", "M6")).toBe(0);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.invert-A4", "d5")).toBe(1);
+    expect(intCredit(INTERVAL_NAMES, "fact.int.invert-sum", "nine")).toBe(1);
   });
 
   test("chord symbols: @oak/theory reads each answer as the asked quality on the asked root", () => {
@@ -520,5 +632,26 @@ describe("U10–U11 fact decks (in the catalog since contracts 1.6): every answe
     expect(credit(DOMINANT_SEVENTHS, "fact.dom7.E7", ["E G# B D"])).toBe(1);
     expect(credit(DOMINANT_SEVENTHS, "fact.dom7.E7", ["E Ab B D"])).toBeLessThan(1);
     expect(credit(DOMINANT_SEVENTHS, "fact.dom7.seventh", ["minor 7th"])).toBe(1);
+  });
+  test("dominant sevenths: the chord's quality is not its job (C7 is I7 in a C blues, V7 in F)", () => {
+    const c7 = theory.parseChordSymbol("C7") as theory.ChordId;
+    // In a C blues, bar 1 is C7 and its numeral is I7.
+    const bar1 = theory.twelveBarChords("C", { variant: "standard", turnaround: true })[0] as theory.ChordId;
+    expect([bar1.rootPc, bar1.quality]).toEqual([c7.rootPc, c7.quality]);
+    const plan = theory.twelveBarPlan({ variant: "standard", turnaround: true });
+    expect(answerOf(DOMINANT_SEVENTHS, "fact.dom7.blues-home-numeral")).toEqual([plan[0] as string]);
+    // In F major, C7 is V7.
+    expect(answerOf(DOMINANT_SEVENTHS, "fact.dom7.C7-in-F")).toEqual([
+      theory.romanText(c7, { tonic: "F", mode: "major" }),
+    ]);
+    // Both open with the deck, at U11.L04.
+    for (const id of ["fact.dom7.blues-home-numeral", "fact.dom7.C7-in-F"]) {
+      const card = DOMINANT_SEVENTHS.cards.find((c) => c.id === id);
+      expect([id, card?.gate ?? DOMINANT_SEVENTHS.unlock.lesson]).toEqual([id, "U11.L04"]);
+    }
+    expect(credit(DOMINANT_SEVENTHS, "fact.dom7.blues-home-numeral", ["I"])).toBe(1);
+    expect(credit(DOMINANT_SEVENTHS, "fact.dom7.blues-home-numeral", ["V7"])).toBe(0);
+    expect(credit(DOMINANT_SEVENTHS, "fact.dom7.C7-in-F", ["V"])).toBe(1);
+    expect(credit(DOMINANT_SEVENTHS, "fact.dom7.C7-in-F", ["I7"])).toBe(0);
   });
 });

@@ -8923,6 +8923,18 @@
       "kind": "fact"
     },
     {
+      "id": "fact.applied.C-viio7-of-ii",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.applied.C-viio7-of-V",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.applied.C-viio7-of-vi",
+      "kind": "fact"
+    },
+    {
       "id": "fact.applied.degree-of-ii",
       "kind": "fact"
     },
@@ -8940,6 +8952,10 @@
     },
     {
       "id": "fact.applied.F-V7-of-V",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.applied.F-viio7-of-IV",
       "kind": "fact"
     },
     {
@@ -9371,7 +9387,15 @@
       "kind": "fact"
     },
     {
+      "id": "fact.dom7.blues-home-numeral",
+      "kind": "fact"
+    },
+    {
       "id": "fact.dom7.C7",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.dom7.C7-in-F",
       "kind": "fact"
     },
     {
@@ -9423,6 +9447,30 @@
       "kind": "fact"
     },
     {
+      "id": "fact.int.invert-A4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.invert-M2",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.invert-m3",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.invert-M3",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.invert-P5",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.invert-sum",
+      "kind": "fact"
+    },
+    {
       "id": "fact.int.m2-semis",
       "kind": "fact"
     },
@@ -9468,50 +9516,166 @@
     },
     {
       "id": "fact.int.semis-1",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-A4-Bb4"
+      ]
     },
     {
       "id": "fact.int.semis-10",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-C4-Bb4"
+      ]
     },
     {
       "id": "fact.int.semis-11",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-D4-Cs5"
+      ]
     },
     {
       "id": "fact.int.semis-12",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-Fs4-Fs5"
+      ]
     },
     {
       "id": "fact.int.semis-2",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-Eb4-F4"
+      ]
     },
     {
       "id": "fact.int.semis-3",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-Fs4-A4",
+        "fact.int.spelled-C4-Eb4",
+        "fact.int.spelled-C4-Ds4"
+      ]
     },
     {
       "id": "fact.int.semis-4",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-A4-Cs5"
+      ]
     },
     {
       "id": "fact.int.semis-5",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-Bb4-Eb5"
+      ]
     },
     {
       "id": "fact.int.semis-6",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-F4-B4",
+        "fact.int.spelled-E4-Bb4",
+        "fact.int.spelled-E4-As4"
+      ]
     },
     {
       "id": "fact.int.semis-7",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-Eb4-Bb4"
+      ]
     },
     {
       "id": "fact.int.semis-8",
-      "kind": "fact"
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-G4-Eb5"
+      ]
     },
     {
       "id": "fact.int.semis-9",
+      "kind": "fact",
+      "retiredAt": "contracts-2.5",
+      "supersededBy": [
+        "fact.int.spelled-E4-Cs5"
+      ]
+    },
+    {
+      "id": "fact.int.spelled-A4-Bb4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-A4-Cs5",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-Bb4-Eb5",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-C4-Bb4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-C4-Ds4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-C4-Eb4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-D4-Cs5",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-E4-As4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-E4-Bb4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-E4-Cs5",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-Eb4-Bb4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-Eb4-F4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-F4-B4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-Fs4-A4",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-Fs4-Fs5",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.int.spelled-G4-Eb5",
       "kind": "fact"
     },
     {

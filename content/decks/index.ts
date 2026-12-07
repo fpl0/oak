@@ -244,9 +244,10 @@ export const CHORD_SYMBOLS: FactDeck = defineDeck({
 // --- interval names (U04) ---------------------------------------------------------------------------
 
 /**
- * [name as quality + number, half steps, Strudel's string for `.transpose()`, words, gate]. The tritone
- * is named in U04.L03; augmented and diminished as words wait for U05.L03, so its card asks for "tritone"
- * and accepts the spellings U04.CP allows (4A, 5d) and the short ones.
+ * [name as quality + number, half steps, Strudel's string for `.transpose()`, words, gate]: the twelve sizes in
+ * the octave. The tritone is named in U04.L03; augmented and diminished as words wait for U05.L03. The rows give
+ * the "how many half steps" cards (name → half steps is one answer) and the `.transpose()` strings; naming an
+ * interval goes the other way, from two spelled notes (`SPELLED_INTERVAL_ROWS`).
  */
 export const INTERVAL_ROWS: readonly [string, number, string, string, LessonId | undefined][] = [
   ["m2", 1, "2m", "minor 2nd", undefined],
@@ -263,23 +264,74 @@ export const INTERVAL_ROWS: readonly [string, number, string, string, LessonId |
   ["P8", 12, "8P", "octave", undefined],
 ];
 const article = (w: string) => (/^[aeiou]/.test(w) ? "an" : "a");
-/** The name from the half steps: "Which interval spans 4 half steps?" → M3 (also 3M, "major 3rd"). */
-const semisToName = ([name, semis, code, words, gate]: (typeof INTERVAL_ROWS)[number]): FactCardDef => ({
-  id: `fact.int.semis-${semis}` as FactId,
-  ...(gate ? { gate } : {}),
-  prompt: {
-    text: `Which interval spans ${plural(semis, "half step")}? Write its quality letter and number (M for major, m for minor, P for perfect), or its name.`,
-  },
-  answer: { text: [name === "TT" ? "tritone" : name] },
-  accept: [...(name === "TT" ? ["TT", "A4", "d5", "4A", "5d"] : [code, words]).map((t) => ({ text: [t] }))],
-});
+/** The lesson from which the augmented and diminished names (A2, A4, d5) are asked for (U05.L03). */
+export const AUGMENTED_NAMES_FROM: LessonId = "U05.L03";
+/** Strudel's string and the words of every name the cards ask for: "m3" → 3m, "minor 3rd". */
+export const INTERVAL_FORMS: Readonly<Record<string, readonly [string, string]>> = {
+  ...Object.fromEntries(
+    INTERVAL_ROWS.filter(([name]) => name !== "TT").map(([name, , code, words]) => [name, [code, words]]),
+  ),
+  A2: ["2A", "augmented 2nd"],
+  A4: ["4A", "augmented 4th"],
+  d5: ["5d", "diminished 5th"],
+};
+/**
+ * [lower note, upper note, the interval's name, gate]: an interval named from two spelled notes, the way U04.L02
+ * teaches it ("the count fixes the letter, and the sharp or flat does the fine tuning"): count the letter names for
+ * the number, then the half steps for the quality. One card per size in the octave on roots from sharp and flat
+ * keys, then, from U05.L03, two contrast pairs of equal half steps and different names (C–E♭ m3 against C–D♯ A2,
+ * E–B♭ d5 against E–A♯ A4): the half steps alone never name an interval. At most one sharp or flat a note. F–B
+ * comes with the tritone (U04.L03), before the word augmented, so it asks for the tritone and also accepts A4.
+ */
+export const SPELLED_INTERVAL_ROWS: readonly [string, string, string, LessonId | undefined][] = [
+  ["A4", "Bb4", "m2", undefined],
+  ["Eb4", "F4", "M2", undefined],
+  ["F#4", "A4", "m3", undefined],
+  ["A4", "C#5", "M3", undefined],
+  ["Bb4", "Eb5", "P4", undefined],
+  ["F4", "B4", "A4", "U04.L03"],
+  ["Eb4", "Bb4", "P5", undefined],
+  ["G4", "Eb5", "m6", undefined],
+  ["E4", "C#5", "M6", undefined],
+  ["C4", "Bb4", "m7", undefined],
+  ["D4", "C#5", "M7", undefined],
+  ["F#4", "F#5", "P8", undefined],
+  ["C4", "Eb4", "m3", AUGMENTED_NAMES_FROM],
+  ["C4", "D#4", "A2", AUGMENTED_NAMES_FROM],
+  ["E4", "Bb4", "d5", AUGMENTED_NAMES_FROM],
+  ["E4", "A#4", "A4", AUGMENTED_NAMES_FROM],
+];
+/** A note as prose shows it: "Eb4" → "E♭4", "F#4" → "F♯4". */
+const shownNote = (note: string): string => note.replace("#", "♯").replace(/^([A-G])b/, "$1♭");
+/** The ID form of a note: "F#4" → "Fs4". */
+const noteSlug = (note: string): string => note.replace("#", "s");
+const QUALITY_LETTERS = "M for major, m for minor, P for perfect";
+const ALL_QUALITY_LETTERS = "M major, m minor, P perfect, A augmented, d diminished";
+/** The ID of a spelled-interval card: `fact.int.spelled-Fs4-A4`. */
+export const spelledIntervalId = (low: string, high: string): FactId =>
+  `fact.int.spelled-${noteSlug(low)}-${noteSlug(high)}` as FactId;
+/** The name from two spelled notes: "F♯4 up to A4" → m3 (also 3m, "minor 3rd"). */
+const spelledToName = ([low, high, name, gate]: (typeof SPELLED_INTERVAL_ROWS)[number]): FactCardDef => {
+  const tritone = gate === "U04.L03";
+  const [code, words] = INTERVAL_FORMS[name] as readonly [string, string];
+  const letters = gate === AUGMENTED_NAMES_FROM ? ALL_QUALITY_LETTERS : QUALITY_LETTERS;
+  return {
+    id: spelledIntervalId(low, high),
+    ...(gate ? { gate } : {}),
+    prompt: {
+      text: `${shownNote(low)} up to ${shownNote(high)}: count the letter names for the number, then the half steps for the quality. Write its quality letter and number (${letters}), or its name.`,
+    },
+    answer: { text: [tritone ? "tritone" : name] },
+    accept: (tritone ? ["TT", name, code, words] : [code, words]).map((t) => ({ text: [t] })),
+  };
+};
 /** The lesson from which the "how many half steps" cards are dealt (contracts §7.3 `deck.int.names`). */
 export const HALF_STEP_COUNTS_FROM: LessonId = "U12.L06";
 /** The half steps from the name: "How many half steps in a major 3rd?" → 4. */
 const nameToSemis = ([name, semis, , words]: (typeof INTERVAL_ROWS)[number]): FactCardDef => ({
   id: `fact.int.${name}-semis` as FactId,
   // The reverse direction waits for U12.L06, where intervals come back (inversion, compound intervals, the
-  // isolated-interval ear family): until then the deck is its 18 name and code cards, which keeps the U04–U07
+  // isolated-interval ear family): until then the deck is its naming and code cards, which keeps the U04–U07
   // review load inside contracts §7.4 (see the note on `INTERVAL_NAMES`).
   gate: HALF_STEP_COUNTS_FROM,
   prompt: { text: `How many half steps in ${article(words)} ${words}? Write the number.` },
@@ -294,21 +346,68 @@ const nameToCode = ([name, , code, words]: (typeof INTERVAL_ROWS)[number]): Fact
   },
   answer: { text: [code] },
 });
+/**
+ * [lower note, upper note, its name]: intervals turned over (U12.L06 S4, interval inversion), the lower note moved
+ * up an octave. Major becomes minor and minor major, perfect stays perfect, augmented becomes diminished, and the
+ * two numbers add up to 9.
+ */
+export const INVERSION_ROWS: readonly [string, string, string][] = [
+  ["Eb4", "G4", "M3"],
+  ["A4", "C5", "m3"],
+  ["D4", "A4", "P5"],
+  ["Bb4", "C5", "M2"],
+  ["F4", "B4", "A4"],
+];
+/** The note an octave up: "Eb4" → "Eb5". */
+export const octaveUp = (note: string): string => note.replace(/-?\d+$/, (o) => String(Number(o) + 1));
+/** Each name of `INVERSION_ROWS` turned over (decks.test.ts derives both from the spelled notes). */
+export const INVERTED_NAMES: Readonly<Record<string, string>> = {
+  M3: "m6",
+  m3: "M6",
+  P5: "P4",
+  M2: "m7",
+  A4: "d5",
+};
+const inversionCard = ([low, high, name]: (typeof INVERSION_ROWS)[number]): FactCardDef => {
+  const [, words] = INTERVAL_FORMS[name] as readonly [string, string];
+  const inverted = INVERTED_NAMES[name] as string;
+  const [code, invertedWords] = INTERVAL_FORMS[inverted] as readonly [string, string];
+  return {
+    id: `fact.int.invert-${name}` as FactId,
+    gate: HALF_STEP_COUNTS_FROM,
+    prompt: {
+      text: `${shownNote(low)} up to ${shownNote(high)} is ${article(words)} ${words}. Turn it over (${shownNote(high)} up to ${shownNote(octaveUp(low))}): name the new interval. Write its quality letter and number (${ALL_QUALITY_LETTERS}), or its name.`,
+    },
+    answer: { text: [inverted] },
+    accept: [code, invertedWords].map((t) => ({ text: [t] })),
+  };
+};
 
 /**
- * Interval names (I02, I03). In `decks` since contracts 1.6 (the §7.3 row `deck.int.names`), with one new card
- * a day like every deck promoted with it. Its twelve "how many half steps" cards are dealt from U12.L06: with
- * all thirty cards from U04.L02 the 300-day simulation's oldest due card waited 9 to 13 days on three of thirty
- * runs (contracts §7.4 allows 7); Wave 6 Foundation's result lists the runs tried.
+ * Interval names (I02, I03, I04). In `decks` since contracts 1.6 (the §7.3 row `deck.int.names`), with one new
+ * card a day like every deck promoted with it. Naming is from two spelled notes, never from a half-step count alone
+ * (C–E♭ and C–D♯ are both three half steps). Its twelve "how many half steps" cards and the inversion cards are
+ * dealt from U12.L06: with all thirty cards from U04.L02 the 300-day simulation's oldest due card waited 9 to 13
+ * days on three of thirty runs (contracts §7.4 allows 7); Wave 6 Foundation's result lists the runs tried.
  */
 export const INTERVAL_NAMES: FactDeck = defineDeck({
   id: "deck.int.names" as DeckId,
   title: "Interval names",
   unlock: { skill: "I02", lesson: "U04.L02" },
   cards: [
-    ...INTERVAL_ROWS.map(semisToName),
+    ...SPELLED_INTERVAL_ROWS.map(spelledToName),
     ...INTERVAL_ROWS.map(nameToSemis),
     ...INTERVAL_ROWS.filter(([name]) => CODE_FORMS.includes(name)).map(nameToCode),
+    ...INVERSION_ROWS.map(inversionCard),
+    {
+      id: "fact.int.invert-sum" as FactId,
+      gate: HALF_STEP_COUNTS_FROM,
+      prompt: {
+        text: "Turn an interval over and the numbers of the two intervals add up to what? Write the number.",
+      },
+      answer: { text: ["9"] },
+      accept: [{ text: ["nine"] }],
+    },
   ],
   newPerDay: 1,
   fastRtMs: 4000,
@@ -812,7 +911,12 @@ export const DOMINANT_SEVENTH_ROWS: readonly [string, string[]][] = [
   ["E", ["E", "G#", "B", "D"]],
   ["Bb", ["Bb", "D", "F", "Ab"]],
 ];
-/** Dominant sevenths (C06, U11.L04): spellings, and the chord as a major triad plus a minor 7th. */
+const DOM7_NUMERAL_FORMAT =
+  "Write the numeral: upper case for a major chord, with 7 after it for a seventh chord.";
+/**
+ * Dominant sevenths (C06, U11.L04): spellings, the chord as a major triad plus a minor 7th, and two cards that keep
+ * the chord's quality apart from its job (C7 is I7 in a C blues and V7 in F).
+ */
 export const DOMINANT_SEVENTHS: FactDeck = defineDeck({
   id: "deck.chd.dom7" as DeckId,
   title: "Dominant sevenths",
@@ -836,6 +940,19 @@ export const DOMINANT_SEVENTHS: FactDeck = defineDeck({
       "A dominant seventh is a major triad plus which interval above the root? Write its quality letter and number (m7) or its name.",
       ["m7"],
       { accept: [["minor 7th"], ["7m"], ["minor seventh"]] },
+    ),
+    // The chord's shape is not its job: the same C7 is home in a C blues and V7 on its way to F.
+    card(
+      "dom7.blues-home-numeral",
+      `In a blues in C, C7 is the home chord. Which Roman numeral does it get? ${DOM7_NUMERAL_FORMAT}`,
+      ["I7"],
+      { accept: [["I"]] },
+    ),
+    card(
+      "dom7.C7-in-F",
+      `C7 leans into F. In F major, which Roman numeral is C7? ${DOM7_NUMERAL_FORMAT}`,
+      ["V7"],
+      { accept: [["V"]] },
     ),
   ],
   newPerDay: 1,
@@ -1075,8 +1192,20 @@ export const APPLIED_DEGREE_ROWS: readonly [string, string, string, LessonId | u
   ["IV", "b7", "te", "U15.L03"],
 ];
 /**
+ * [key, target numeral, the target's root and quality, the fully diminished leading-tone seventh from the root up]:
+ * U15.L04 builds a diminished seventh a half step below its target (C♯°7 into D minor, F♯°7 into G). Stacked in
+ * thirds from the target's leading tone, so its 7th is a diminished 7th (B♭ over C♯, never A♯).
+ */
+export const APPLIED_DIM7_ROWS: readonly [string, string, string, "major" | "minor", string[]][] = [
+  ["C", "ii", "D", "minor", ["C#", "E", "G", "Bb"]],
+  ["C", "V", "G", "major", ["F#", "A", "C", "Eb"]],
+  ["C", "vi", "A", "minor", ["G#", "B", "D", "F"]],
+  ["F", "IV", "Bb", "major", ["A", "C", "Eb", "Gb"]],
+];
+/**
  * Secondary dominants (H12): V7 of V in three keys (U15.L02), V7 of vi, ii and IV in C (U15.L03), the chromatic
- * degree each one brings, where its root sits above its target, and the leading-tone chord of V (U15.L04).
+ * degree each one brings, where its root sits above its target, and the leading-tone chords of U15.L04: vii°/V,
+ * and the diminished seventh spelled into four targets.
  */
 export const APPLIED_DOMINANTS_DECK: FactDeck = defineDeck({
   id: "deck.har.applied" as DeckId,
@@ -1113,6 +1242,14 @@ export const APPLIED_DOMINANTS_DECK: FactDeck = defineDeck({
       "In C major, which diminished triad leads into V, its root a half step below V's root (vii°/V)? Write its chord symbol: the root, then o.",
       ["F#o"],
       { gate: "U15.L04", accept: [["F#dim"], ["F#°"], ["F♯°"]] },
+    ),
+    ...APPLIED_DIM7_ROWS.map(([key, target, root, quality, notes]) =>
+      card(
+        `applied.${slug(key)}-viio7-of-${target}`,
+        `In ${display(key)} major, spell the diminished seventh chord that leads into ${display(root)} ${quality} (vii°7/${target}), from the root up. ${FOUR_NOTES}`,
+        notes,
+        { gate: "U15.L04" },
+      ),
     ),
   ],
   newPerDay: 1,
