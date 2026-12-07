@@ -268,7 +268,11 @@ export default defineLesson({
         srs: [{ family: "fam.not.read", mode: "review-if-due" }],
         tests: [
           { name: "reference", response: { code: mel(PAGE) }, expect: "pass" },
-          { name: "the same notes, a little softer", response: { code: mel(PAGE, ".gain(.8)") }, expect: "pass" },
+          {
+            name: "the same notes, a little softer",
+            response: { code: mel(PAGE, ".gain(.8)") },
+            expect: "pass",
+          },
           { name: "the same notes, darker", response: { code: mel(PAGE, ".lpf(2000)") }, expect: "pass" },
           {
             name: "the same notes on a triangle wave",
