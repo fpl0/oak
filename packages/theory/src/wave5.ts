@@ -315,7 +315,7 @@ export function approachKind(midi: number, target: ChordId, key: KeySpec | null)
     if (rel === 2) return "diatonic-above";
     return null;
   }
-  if (!degreeInScale(m, key)) {
+  if (!stepDegreeInScale(m, key)) {
     if (rel === 11) return "chromatic-below";
     if (rel === 1) return "chromatic-above";
     return null;
@@ -326,9 +326,16 @@ export function approachKind(midi: number, target: ChordId, key: KeySpec | null)
   if (above !== null && rel === above) return "diatonic-above";
   return null;
 }
-function degreeInScale(midi: number, key: KeySpec): boolean {
+/**
+ * A scale degree a bass can step through. The blues scale's ♭5 is a passing colour between 4 and 5, not a step
+ * of its own: G down to F in a C blues is the walk-down every blues bass plays, and the blue note G♭ sliding into
+ * F is a chromatic approach. So in a blues key the ♭5 neither blocks a step nor counts as one.
+ */
+function stepDegreeInScale(midi: number, key: KeySpec): boolean {
   const s = mod(midi - pcOfSpelled(tonicOf(key)), 12);
-  return scaleDefOf(key.mode).degrees.some((d) => degreeSemitones(d) === s);
+  return scaleDefOf(key.mode).degrees.some(
+    (d) => degreeSemitones(d) === s && !(key.mode === "blues" && d === "b5"),
+  );
 }
 /**
  * The half steps from a target pitch to the key's next scale degree in `dir` (1 up, −1 down), or `null` when
@@ -336,7 +343,7 @@ function degreeInScale(midi: number, key: KeySpec): boolean {
  */
 function scaleStepFrom(targetPc: number, dir: 1 | -1, key: KeySpec): number | null {
   const maxStep = scaleDefOf(key.mode).degrees.length === 7 ? 3 : 2;
-  for (let d = 1; d <= maxStep; d++) if (degreeInScale(targetPc + dir * d, key)) return d;
+  for (let d = 1; d <= maxStep; d++) if (stepDegreeInScale(targetPc + dir * d, key)) return d;
   return null;
 }
 

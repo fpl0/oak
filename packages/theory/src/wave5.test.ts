@@ -257,6 +257,17 @@ describe("bass lines", () => {
       "G#": "chromatic-below",
     });
   });
+  test("a blues key: the blue note neither blocks a step nor counts as one", () => {
+    const CB = bluesKey("C");
+    // Into F: G walks down a whole step past the ♭5; G♭ slides in as a chromatic approach; E is outside the key.
+    expect(kinds("F7", CB, { G: 43, Gb: 42, E: 40 })).toEqual({
+      G: "diatonic-above",
+      Gb: "chromatic-above",
+      E: "chromatic-below",
+    });
+    // Into C: B♭ is the step below; D is not in the blues scale, so it is no approach.
+    expect(kinds("C7", CB, { Bb: 46, D: 50 })).toEqual({ Bb: "diatonic-below", D: null });
+  });
   test("minor keys: the raised 7 is a step in harmonic minor and chromatic in natural minor", () => {
     const harmonic = minorKey("A", "harmonic");
     expect(kinds("Am", harmonic, { "G#": 44, G: 43, B: 47 })).toEqual({
