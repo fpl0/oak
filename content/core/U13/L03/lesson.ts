@@ -3,7 +3,8 @@
 // beat or a bar line. Together they are how a page writes a push: the note that arrives early is tied over to the
 // beat it belongs to. In code both are one thing, a note's share of the bar, written with `@`. What the learner
 // has: `@` and `_` and quarter, half and whole notes (U01.L05), Ode to Joy's first phrase in plain quarters
-// (U02.L08, U03.L09), the push by ear and in code (U13.L01), lead sheets (U07.L09). Not yet: compound meter, whose
+// (U02.L08, U03.L09), the push by ear and in code (U13.L01), the tie over a bar line (U07.L05), lead sheets and
+// the dotted half (U07.L09). Not yet: compound meter, whose
 // beat is a dotted quarter (U13.L04), triplets (U13.L05), double dots and ties inside chords (never in the core).
 // Spec: content/specs/U13.md.
 //
@@ -120,7 +121,7 @@ const at = (beats: number[]) => beats.map((b) => Number((b * BEAT_SEC).toFixed(3
 
 export default defineLesson({
   id: "U13.L03",
-  version: 4,
+  version: 5,
   title: "Ties Across the Beat",
   objective:
     "I can read and write dotted and tied rhythms, in code with @ and on the staff, and I know how a push looks on paper.",
@@ -129,10 +130,9 @@ export default defineLesson({
   bpm: BPM,
   introduces: ["R09", "N08"],
   practises: [],
-  terms: [
-    { id: "term.dotted-note", step: "S4" },
-    { id: "term.tie", step: "S5" },
-  ],
+  // The dot (U07.L09, Amazing Grace's dotted half) and the tie (U07.L05, the held-over suspension) are named
+  // earlier; this lesson recalls them and adds the dotted quarter, ties across the beat and writing both.
+  terms: [],
   canDo: ["cd.read.ties-dots"],
   wrapAt: "S5",
   steps: [

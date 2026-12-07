@@ -3,8 +3,9 @@
 // V: the 4th above G, falling to B, its 3rd: a 4–3). Reached by a leap, it is an appoggiatura (D over the last
 // I, leapt to from B, falling to C: a 9–8). The lean is the feeling; the step down is the release. What the
 // learner has: chord tones on the strong beats (U07.L03), passing and neighbour tones on the weak ones
-// (U07.L04), `.slow()` (U01.L09). Not yet: ties (U13), so a note held over the bar line is written as one long
-// note in a slowed sequence, `n("[… 7@4 …]").slow(4)`. Spec: content/specs/U07.md.
+// (U07.L04), `.slow()` (U01.L09). In code a note held over the bar line is one long note in a slowed sequence,
+// `n("[… 7@4 …]").slow(4)`; S3 shows it on the staff as two notes joined by a tie, and S4's pass text names
+// the tie (moved here from U13.L03, which keeps ties across the beat and writing them). Spec: content/specs/U07.md.
 //
 // The chords are a `chords:` line in the code (I IV V I, a bar each); the Band plays drums only, so the V bar
 // is a plain G triad under the suspension in every flavour. The Make's required rule is `non-chord-tones` with
@@ -73,10 +74,12 @@ const MAKE_BEYOND = `${TEMPO}${chords("<[[0,2,4] [0,2,4]] [[3,5,7] [3,5,7]] [[4,
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
+/** The roll and the tune on a staff with the chord names above it: the held C is engraved as a tie. */
+const ROLL_LEAD = { roll: true, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L05",
-  version: 4,
+  version: 5,
   title: "Leaning & Holding",
   objective:
     "I can make a tune lean: a note outside the chord on the strong beat, held over or leapt to, that falls a step into the chord.",
@@ -87,6 +90,7 @@ export default defineLesson({
   practises: [],
   terms: [
     { id: "term.suspension", step: "S3" },
+    { id: "term.tie", step: "S4" },
     { id: "term.appoggiatura", step: "S5" },
   ],
   canDo: ["cd.compose.suspensions"],
@@ -163,7 +167,13 @@ export default defineLesson({
       kind: "investigate",
       title: "Held over",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chord-tones"] },
+      ui: {
+        panels: ROLL_LEAD,
+        rollLabels: "degree",
+        leadSheet: { melody: "mel", chords: "chords" },
+        band: DRUMS,
+        initialPanels: ["chord-tones"],
+      },
       example: { id: "held-over", code: HOOK, bars: 4 },
       exercise: {
         kind: "run-investigate",
