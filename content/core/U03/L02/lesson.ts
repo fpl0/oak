@@ -52,7 +52,7 @@ const NUMBERS = {
 
 export default defineLesson({
   id: "U03.L02",
-  version: 4,
+  version: 5,
   title: "Degrees in Code",
   objective:
     "I can write a melody as scale degrees with n() and .scale(), and move it to another key with one word.",

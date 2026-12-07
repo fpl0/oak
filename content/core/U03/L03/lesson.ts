@@ -24,8 +24,11 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
  * eighth that falls straight to 3; over its F chord the 4 is a chord note.
  */
 const HOOK = deg("<[2 [3 2] 1 ~] [3 2 [1 -3] 0]>");
-/** Below home, home, and the octave above it: 5, 7, 1, 3, 5, then 1 an octave up. */
-const SPAN = deg("-3 -1 0 2 4 7");
+/**
+ * Below home, home, and the octave above it: 5, 7, 1, 3 in quarters, then 5 and 1 an octave up in halves.
+ * Two bars of familiar lengths: six equal notes in one bar would be quarter-note triplets (U13.L05).
+ */
+const SPAN = deg("<[-3 -1 0 2] [4 7]>");
 /** The four-note line of S4: 5 3 2 1. */
 const LINE = "4 2 1 0";
 const LINE_LOW = "-3 -5 -6 -7";
@@ -68,7 +71,7 @@ const SING_HINTS: HintLadder = [
 
 export default defineLesson({
   id: "U03.L03",
-  version: 4,
+  version: 5,
   title: "Restless Neighbours",
   objective: "I can hear degrees 2 and 4 lean home, sing them there, and reach below or above home with `n`.",
   key: { tonic: "C", mode: "major" },
@@ -140,7 +143,7 @@ export default defineLesson({
       title: "Under and over",
       minutes: 1,
       ui: { panels: ROLL_STAFF, rollLabels: "degree", staffLabels: "degree" },
-      example: { id: "under-and-over", code: SPAN, bars: 1 },
+      example: { id: "under-and-over", code: SPAN, bars: 2 },
       exercise: {
         kind: "run-investigate",
         id: "under-and-over",

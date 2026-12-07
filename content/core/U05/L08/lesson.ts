@@ -107,7 +107,7 @@ const GRAND_KEYS = { roll: false, staff: "grand", keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L08",
-  version: 4,
+  version: 5,
   title: "Let Strudel Voice It",
   objective:
     'I can write chords as symbols, chord("<C G Am F>"), and let .voicing() place their notes, close to how I would by hand.',

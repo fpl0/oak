@@ -76,7 +76,7 @@ const CASES: { host: Host; ex: string; name: string; response: TestResponse; cod
     host: lesson(U03L06),
     ex: "page-in-g",
     name: "the held note played twice",
-    response: { code: n(T88, "<[4 6 7 4] [5 4 2 2]>", "G4:major") },
+    response: { code: `${T88}mel: note("<[d5 f#5 f5 [e5 f5]] [e5 f#5 g5 g5]>").s("piano")` },
     code: "melody.extra-note",
   },
   {

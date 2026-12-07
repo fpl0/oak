@@ -176,9 +176,12 @@ describe("answer keys about keys", () => {
     expect(signatureOf(keyOf("D major") as never).sharps).toEqual(["F#", "C#"]);
   });
 
-  test("U03.L06 S5: the page in G plays D5 F#5 G5 D5 | E5 D5 B4", async () => {
+  test("U03.L06 S5: the page in G plays D5 F#5 F5 E5 F5 | E5 F#5 G5: the natural lasts to the bar line", async () => {
     const r = refOf(exOf(U03L06, "page-in-g"));
-    expect(await midis(r.code, r.bars)).toEqual([74, 78, 79, 74, 76, 74, 71]);
+    expect(await midis(r.code, r.bars)).toEqual([74, 78, 77, 76, 77, 76, 78, 79]);
+    // F♯ is in G major, F natural is not: the natural is a sign the page writes, not the key's.
+    expect(scaleNotes({ tonic: "G", mode: "major" })).toContain("F#");
+    expect(MIDI.F4 + 12).toBe(77);
   });
 
   test("U03.L07: F major's flat is B♭ (S2), E♭ major is spelled with three flats (S5)", async () => {
@@ -217,6 +220,17 @@ describe("degree = n + 1, everywhere it is claimed", () => {
     expect(nMidi(60, 7)).toBe(72);
     const r = refOf(exOf(U03L03, "an-octave-down"));
     expect(await midis(r.code, r.bars)).toEqual([5, 3, 2, 1].map((d) => degMidi(60, d, -1)));
+  });
+
+  test("U03.L03 S3: the span is 5 7 1 3 in quarters, then 5 and the high 1 in halves, over two bars", async () => {
+    const span = U03L03.steps.find((s) => s.id === "S3")?.example;
+    if (!span) throw new Error("U03.L03 S3: no example");
+    expect(span.bars).toBe(2);
+    const r = await evalHeadless(span.code, span.bars);
+    const notes = r.events.filter((e) => e.midi !== null).sort((a, b) => rat(a.begin) - rat(b.begin));
+    expect(notes.map((e) => e.midi)).toEqual([-3, -1, 0, 2, 4, 7].map((k) => nMidi(60, k)));
+    // Familiar lengths only: four quarters, then two halves (no triplets before U13.L05).
+    expect(notes.map((e) => rat(e.end) - rat(e.begin))).toEqual([1 / 4, 1 / 4, 1 / 4, 1 / 4, 1 / 2, 1 / 2]);
   });
 
   test("U03.L04: `0 .. 7` then `7 .. 0` is home to home and back, 16 notes", async () => {

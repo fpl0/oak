@@ -18816,6 +18816,10 @@
       "kind": "term"
     },
     {
+      "id": "term.natural",
+      "kind": "term"
+    },
+    {
       "id": "term.natural-minor",
       "kind": "term"
     },

@@ -1,9 +1,11 @@
 // U07.L09 Reading Lead Sheets. A lead sheet is a song on one page: the tune on a staff and the chord symbols
 // above it. The learner plays the tune from it, sings it, and writes its chords from the symbols, pickup and
 // all. What the learner has: degrees in `n` and notes below home (U03), stacked triads and `chord()` with
-// `.voicing()` (U05.L01, U05.L08), chord symbols (U05.L04), 3/4 (U01.L08), pickups in code (U07.L08). Not yet:
-// dotted notes and ties (U13), so the tune's long notes are half notes and its last note a half note and a
-// rest. Spec: content/specs/U07.md.
+// `.voicing()` (U05.L01, U05.L08), chord symbols (U05.L04), 3/4 (U01.L08), pickups in code (U07.L08), the tie
+// (U07.L05). The tune's last note fills its bar, a dotted half, `[4@3]`: S1's pass text names the dotted note
+// (moved here from U13.L03, which keeps the dotted quarter and eighth and writing dots). The repertoire answer key
+// (content/repertoire/amazing-grace) still sets it as a half and a rest, by contracts §2.8's plain-rhythm rule for
+// tunes before U13, which its test pins; that is the owner's to change. Spec: content/specs/U07.md.
 //
 // How it uses the shapes (AUTHORING §17.7): the staff panel is a lead sheet (`panels.staff: "lead"` with
 // `ui.leadSheet`): the melody of the step's code with the symbols above it, read from its `chords` track or
@@ -13,7 +15,7 @@
 //
 // Repertoire (contracts §2.8): Amazing Grace (song.amazing-grace), the tune New Britain, in F, 3/4, one-beat
 // pickup; U07.L09 reading only, never X1. Phrase 1 as Oak sets it, in degrees: 5 | 1 . 3 1 | 3 . 2 | 1 . 6 |
-// 5 . 5 | 1 . 3 1 | 3 . 2 | 5' (the 3 1 of bars 1 and 5 two eighths; the last note a half note and a rest),
+// 5 . 5 | 1 . 3 1 | 3 . 2 | 5' (the 3 1 of bars 1 and 5 two eighths; the last note a dotted half),
 // chords I I IV I I I V. Checked against the evaluated events: on beat 1 of bars 1–7 the tune plays F A F C F
 // A C over F F Bb F F F C, every one a chord note (F is the 5th of Bb). The repertoire entry has no answer key
 // yet (author:songs); if the verified key differs, the hook and S3 follow it.
@@ -36,7 +38,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 ];
 
 /** Amazing Grace, phrase 1: the pickup bar, then seven bars. */
-const GRACE = "<[~ ~ -3] [0@2 [2 0]] [2@2 1] [0@2 -2] [-3@2 -3] [0@2 [2 0]] [2@2 1] [4@2 ~]>";
+const GRACE = "<[~ ~ -3] [0@2 [2 0]] [2@2 1] [0@2 -2] [-3@2 -3] [0@2 [2 0]] [2@2 1] [4@3]>";
 /** I I IV I I I V, resting in the pickup bar. */
 const GRACE_CHORDS = "<~ [0,2,4] [0,2,4] [3,5,7] [0,2,4] [0,2,4] [0,2,4] [4,6,8]>";
 const HOOK = code(chords(GRACE_CHORDS), mel(GRACE));
@@ -97,7 +99,7 @@ const PICKUP = { units: [1, 1] } as const;
 
 export default defineLesson({
   id: "U07.L09",
-  version: 3,
+  version: 4,
   title: "Reading Lead Sheets",
   objective:
     "I can play a song from a lead sheet: the tune from the staff, the chords from the symbols above it, pickup and all.",
@@ -106,7 +108,10 @@ export default defineLesson({
   bpm: BPM,
   introduces: ["N07"],
   practises: ["V04", "M10"],
-  terms: [{ id: "term.lead-sheet", step: "S2" }],
+  terms: [
+    { id: "term.dotted-note", step: "S1" },
+    { id: "term.lead-sheet", step: "S2" },
+  ],
   canDo: ["cd.read.leadsheet"],
   wrapAt: "S3",
   steps: [
