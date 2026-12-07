@@ -100,7 +100,10 @@ describe("golden: seventh chords (U12)", () => {
     ]);
     expect(stateAt(def, "U12.L02").maxLevel).toBe(2);
     expect(stateAt(def, "U12.L03").maxLevel).toBe(4);
-    expect(stateAt(def, "U17.L04").maxLevel).toBe(4);
+    // Level 5 (U12.L06) is the core's own: the five qualities over the root, voiced any way (foundation review
+    // C-02: the core used to stop at level 4, close root position only).
+    expect(stateAt(def, "U12.L05").maxLevel).toBe(4);
+    expect(stateAt(def, "U17.L04").maxLevel).toBe(5);
     // Each quality's near miss is the chord one note away.
     const contrast = Object.fromEntries(def.categories.map((c) => [c.id, c.contrastOf]));
     expect(contrast.maj7).toEqual(["7"]);

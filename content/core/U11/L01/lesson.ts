@@ -9,7 +9,8 @@
 //
 // How it is graded: S4 moves a line onto the pentatonic and compares it with `events` (absolute, onsets), so
 // the numbers must change to keep the notes; writing degree − 1 earns `melody.wrong-degree`. S5 is four fixed
-// runs over a C chord (no drill family generates scale colour yet). S6 builds G major pentatonic on the
+// runs over a C chord; its review is `fam.key.mode`, whose level 2 asks the same five-or-seven by ear from here on
+// (riffs in the major pentatonic or the major scale, over home), and later the minor pentatonic and blues scale. S6 builds G major pentatonic on the
 // keyboard with the spec's `scale-builder` answer (keys read as pitch classes against G). The Make's required rule is `in-key`
 // with a C major pentatonic key: any tune on `.scale("C4:major:pentatonic")` passes whatever its numbers,
 // which is the point of the lesson.
@@ -292,6 +293,7 @@ export default defineLesson({
         prompt:
           "Listen to four short runs over a C chord. For each run, pick five notes or seven. Seven notes move only in small steps; five notes take two bigger jumps.",
         skills: [{ skill: "S09", w: 1 }],
+        srs: [{ family: "fam.key.mode", mode: "review-if-due" }],
         hints: ladder(
           "Follow each run note by note and listen for a step that sounds wider than the rest. Can you hear one?",
           "Seven notes means every step is small, with two half steps among them. Five notes leaves two bigger gaps.",
