@@ -6,7 +6,8 @@
 //
 // Wave 3 shapes (AUTHORING §16): a key signature written in order (`mode: "key-signature"`,
 // `order: "sequence"`) and U03's "Play from the page" step: a G-major tune on the staff only, its F♯ given
-// by the key signature, answered in `n`.
+// by the key signature and cancelled for one bar by a natural, answered in note names (in `n` over
+// `.scale()` the sharp would come from the scale, and a natural could not be written without chromatic steps).
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 88;
@@ -31,10 +32,14 @@ const G_SCALE = deg("0 .. 7");
 /** D major from home to home, for the order of sharps: F♯ and C♯. */
 const D_SCALE = deg("0 .. 7", "D4:major");
 /**
- * S5, the page: 5 7 1' 5, then 6 5 3 held, in G (D5 F♯5 G5 D5 | E5 D5 B4). The F♯ sits on the top line,
- * where the key signature's sharp is: read without the signature it is an F.
+ * S5, the page, in G: D5 F♯5 F♮5 E5-F5 | E5 F♯5 G5 held. Bar 1's first F is sharp from the key signature
+ * alone; the ♮ on the next cancels it, and the F after it in the same bar, same octave, stays natural with no
+ * sign of its own. Bar 2's F is sharp again: the engraver prints a courtesy ♯ there (packages/notation abc.ts,
+ * the first note of a letter and octave after a bar that altered it), which the prose calls a reminder.
  */
-const PAGE = "<[4 6 7 4] [5 4 2@2]>";
+const PAGE = "<[d5 f#5 f5 [e5 f5]] [e5 f#5 g5@2]>";
+/** The page's rhythm with every note left as home, `g4`: the starter's placeholders. */
+const PAGE_BLANK = "<[g4 g4 g4 [g4 g4]] [g4 g4 g4@2]>";
 /**
  * The Make's starter: G major in note names with one F left natural, on beat 4 of bar 1 (over the G chord,
  * so in the pop Band's triad the wrong note is wrong for the key without a half-step rub; the jazz-soul G6
@@ -51,7 +56,7 @@ const STAFF_ONLY = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U03.L06",
-  version: 4,
+  version: 5,
   title: "Sharp Keys",
   objective:
     "I can write the sharps of G, D and A major as a key signature, in order, and read a tune in G from the staff.",
@@ -60,7 +65,10 @@ export default defineLesson({
   bpm: BPM,
   introduces: ["S04", "N03"],
   practises: [],
-  terms: [{ id: "term.key-signature", step: "S4" }],
+  terms: [
+    { id: "term.key-signature", step: "S4" },
+    { id: "term.natural", step: "S5" },
+  ],
   canDo: ["cd.read.keysig"],
   wrapAt: "S4",
   steps: [
@@ -224,84 +232,90 @@ export default defineLesson({
       minutes: 1.5,
       graded: true,
       ui: { panels: STAFF_ONLY, staffLabels: "none" },
-      example: { id: "the-page", code: deg(PAGE), bars: 2 },
+      example: { id: "the-page", code: mel(PAGE), bars: 2 },
       exercise: {
         kind: "code-modify",
         id: "page-in-g",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Read the two bars on the staff and write them as degrees in `n`, in place of the zeros. Home is `g4`, `n` 0, on the second line: count one number per line or space up from it. Keep the `@2` on the last note.",
+          "Read the two bars on the staff and write them in note names, with their octaves, in place of the `g4`s. Mind the key signature and every sign beside a note: a sign holds for that letter and octave until the bar line. Keep the brackets and the `@2`.",
         skills: [
-          { skill: "N03", w: 0.6 },
-          { skill: "S02", w: 0.4 },
+          { skill: "N03", w: 0.7 },
+          { skill: "S04", w: 0.3 },
         ],
-        code: { starter: `${TEMPO}mel: n("⟪<[0 0 0 0] [0 0 0@2]>⟫").scale("G4:major").s("piano")` },
-        reference: { solutions: [deg(PAGE)], bars: 2 },
+        code: { starter: `${TEMPO}mel: note("⟪${PAGE_BLANK}⟫").s("piano")` },
+        reference: { solutions: [mel(PAGE)], bars: 2 },
         matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false },
-        constraints: [{ c: "must-use", tool: "tb.n", feedback: "code.must-use" }],
         target: { audible: true },
-        // In `n` over `G4:major` the F♯ comes from `.scale()`: a learner cannot forget the sharp here, only
-        // misread a line or a space. The texts say how to count, not what the sharp does.
+        // The F of each place is the whole point: the catalog's degree words say nothing about signs.
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: the page has degree {exp} here. Count up from `g4`, home, one number for each line and each space.",
+            "Bar {bar}, {beatLabel}: not the note on the page. Find its line or space, then its sign: every F is F♯ by the key signature, a sign beside a note changes that letter until the bar line, and each new bar starts from the key signature again.",
+          "melody.octave":
+            "Bar {bar}, {beatLabel}: the right letter, but {dir} than the page. Count from the second line, `g4`: the top line is `f5`.",
           // A held note written as two (the half note in bar 2 played twice) reads "extra note 3" in the catalog.
           "melody.extra-note":
             "Bar {bar}, {beatLabel}: one note too many. The last note on the page is held for two beats: write it once, with `@2`.",
           "melody.missing-note":
-            "Bar {bar}, {beatLabel}: a note is missing. The page has four notes in bar 1 and three in bar 2, the last one held.",
-          "melody.index-shift":
-            "Every note is one step {dir}. Home, `g4`, is `n` 0: count lines and spaces up from it starting at 0.",
+            "Bar {bar}, {beatLabel}: a note is missing. The page has five notes in bar 1, the last two sharing beat 4, and three in bar 2, the last one held.",
         },
         hints: ladder(
-          "Each note's `n` is how many lines and spaces it sits above home, `g4`. How far above `g4` does the first note sit?",
-          "Count one step per line or space up from `g4`, the second line: that count is the `n`. Home, `g4`, is `n` 0.",
-          "The first bar starts on the fourth line, `d5`: `n` 4. Its next note is on the top line, F♯ because of the sharp at the start.",
+          "Name each note from its line or space, then decide its sign. Which Fs does the key signature make sharp, and where does a sign beside a note stop counting?",
+          "Every F is F♯ by the key signature, unless a sign beside an F earlier in the same bar says otherwise. A ♮ makes that F plain, `f5` in code, and every F after it at that height, up to the bar line.",
+          "Bar 1 starts on the fourth line, `d5`, then the top line with no sign of its own: F♯ by the key signature, `f#5`. Bar 2 starts again from the key signature.",
         ),
         srs: [{ family: "fam.not.read", mode: "review-if-due" }],
         tests: [
-          { name: "reference", response: { code: deg(PAGE) }, expect: "pass" },
+          { name: "reference", response: { code: mel(PAGE) }, expect: "pass" },
+          { name: "the same notes, a little softer", response: { code: mel(PAGE, ".gain(.8)") }, expect: "pass" },
+          { name: "the same notes, darker", response: { code: mel(PAGE, ".lpf(2000)") }, expect: "pass" },
           {
-            name: "the same notes, a little softer",
-            response: { code: deg(PAGE, "G4:major", ".gain(.8)") },
+            name: "the same notes on a triangle wave",
+            response: { code: `${TEMPO}mel: note("${PAGE}").s("triangle")` },
             expect: "pass",
           },
           {
             name: "unchanged",
-            response: { code: `${TEMPO}mel: n("<[0 0 0 0] [0 0 0@2]>").scale("G4:major").s("piano")` },
+            response: { code: `${TEMPO}mel: note("${PAGE_BLANK}").s("piano")` },
             expect: "fail",
             feedback: ["code.unchanged"],
           },
           {
-            name: "read in C: every F natural",
-            response: { code: deg("<[8 10 11 8] [9 8 6@2]>", "C4:major") },
+            name: "the natural ignored: every F sharp",
+            response: { code: mel("<[d5 f#5 f#5 [e5 f#5]] [e5 f#5 g5@2]>") },
             expect: "fail",
             feedback: ["melody.wrong-degree"],
           },
           {
-            name: "counted from 1, so every note a step high",
-            response: { code: deg("<[5 7 8 5] [6 5 3@2]>") },
-            expect: "fail",
-            feedback: ["melody.index-shift"],
-          },
-          {
-            name: "one line misread: the top line counted as the fourth",
-            response: { code: deg("<[4 5 7 4] [5 4 2@2]>") },
+            name: "the natural carried past the bar line",
+            response: { code: mel("<[d5 f#5 f5 [e5 f5]] [e5 f5 g5@2]>") },
             expect: "fail",
             feedback: ["melody.wrong-degree"],
+          },
+          {
+            name: "the natural on its own note only: the next F in bar 1 sharp again",
+            response: { code: mel("<[d5 f#5 f5 [e5 f#5]] [e5 f#5 g5@2]>") },
+            expect: "fail",
+            feedback: ["melody.wrong-degree"],
+          },
+          {
+            name: "the key signature ignored: every F plain",
+            response: { code: mel("<[d5 f5 f5 [e5 f5]] [e5 f5 g5@2]>") },
+            expect: "fail",
+            feedback: ["melody.wrong-degree"],
+          },
+          {
+            name: "read an octave low",
+            response: { code: mel("<[d4 f#4 f4 [e4 f4]] [e4 f#4 g4@2]>") },
+            expect: "fail",
+            feedback: ["melody.octave"],
           },
           {
             name: "the held note played twice",
-            response: { code: deg("<[4 6 7 4] [5 4 2 2]>") },
+            response: { code: mel("<[d5 f#5 f5 [e5 f5]] [e5 f#5 g5 g5]>") },
             expect: "fail",
             feedback: ["melody.extra-note"],
-          },
-          {
-            name: "the notes, but in note names",
-            response: { code: mel("<[d5 f#5 g5 d5] [e5 d5 b4@2]>") },
-            expect: "fail",
-            feedback: ["code.must-use"],
           },
         ],
       },

@@ -66,6 +66,7 @@ export const terms: readonly TermEntry[] = [
   t("term.resolution", "resolution", "A restless note moving to a stable one, the way 2 settles on 1 and 4 settles on 3.", ex4(84, 'mel: n("<[1 0 ~ ~] [3 2 ~ ~]>").scale("C4:major").s("piano")'), "U03.L03"),
   t("term.leading-tone", "leading tone", "Degree 7, a half step under the tonic, which pulls up to it.", ex4(84, 'mel: n("6 7").scale("C4:major").s("piano")'), "U03.L04"),
   t("term.key-signature", "key signature", "The sharps or flats at the start of the staff that hold for the whole piece.", ex4(84, 'mel: n("0 1 2 3 4 5 6 7").scale("G4:major").s("piano")'), "U03.L06"),
+  t("term.natural", "natural", "A sign, ♮, that cancels a sharp or flat: the plain letter again, for that note and the same letter at that height until the bar line.", ex4(88, 'mel: note("f#5 f5 e5 f5").s("piano")'), "U03.L06"),
   t("term.circle-of-fifths", "circle of fifths", "Keys arranged by fifths, each one adding one sharp or flat.", ex4(84, 'mel: n("0 4 0 4").scale("<C4:major G4:major D4:major A4:major>").s("piano")'), "U03.L07"),
   t("term.solfege", "solfège", "Singing names for degrees: do re mi fa sol la ti.", ex4(84, 'mel: n("0 1 2 3 4 5 6 7").scale("C4:major").s("piano")'), "U03.L08"),
   t("term.leap", "leap", "A move to a note further than the next one in the scale, such as 1 up to 3 or 5.", ex4(92, 'mel: n("0 4 3 2").scale("C4:major").s("piano")'), "U03.L09"),

@@ -176,9 +176,12 @@ describe("answer keys about keys", () => {
     expect(signatureOf(keyOf("D major") as never).sharps).toEqual(["F#", "C#"]);
   });
 
-  test("U03.L06 S5: the page in G plays D5 F#5 G5 D5 | E5 D5 B4", async () => {
+  test("U03.L06 S5: the page in G plays D5 F#5 F5 E5 F5 | E5 F#5 G5: the natural lasts to the bar line", async () => {
     const r = refOf(exOf(U03L06, "page-in-g"));
-    expect(await midis(r.code, r.bars)).toEqual([74, 78, 79, 74, 76, 74, 71]);
+    expect(await midis(r.code, r.bars)).toEqual([74, 78, 77, 76, 77, 76, 78, 79]);
+    // F♯ is in G major, F natural is not: the natural is a sign the page writes, not the key's.
+    expect(scaleNotes({ tonic: "G", mode: "major" })).toContain("F#");
+    expect(MIDI.F4 + 12).toBe(77);
   });
 
   test("U03.L07: F major's flat is B♭ (S2), E♭ major is spelled with three flats (S5)", async () => {
