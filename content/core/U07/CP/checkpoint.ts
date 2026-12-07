@@ -4,18 +4,25 @@
 // The creative skills have no family, so the authored items and the Make measure them, each in code:
 // - land-and-pass: a tune over I V vi IV whose strong beats are put on chord tones, the notes between
 //   moving by step (M03, M04);
-// - answer-the-question: a four-bar answer to a four-bar question, starting like it and closing on 1 (M06,
-//   F01; M02, because the answer reuses the question's two-bar idea);
+// - answer-the-question: a call and its response. The piano asks a four-bar question; the learner answers on a
+//   second part, after the question and not over it, starting like it and closing on 1 (M07, M06, F01; M02,
+//   because the answer reuses the question's two-bar idea);
 // - from-the-page: a 3/4 tune with a one-beat pickup read from the page, with the chords named above it,
 //   written as code (N07, M10).
 // The Make is a hook over the four-chord Band: a motif that comes back (M09, required), with suggestions for
-// a call and response on two tracks (M07) and a moved motif (M02).
+// a call and response on two tracks and a moved motif (M02).
+//
+// Review finding F-02 (the foundation review): M07 was gated but measured only by the Make's optional track
+// count. answer-the-question now asks for the response on its own part and checks that the two take turns
+// (`call-response`, as U07.L07's Make does), so the exchange is required. M07 is its first skill: the server
+// credits an authored item to its first skill (server/src/services/gates.ts, course.ts), and the Make's rules
+// carry no evidence of their own in a checkpoint.
 // Spec: content/specs/U07.md, "U07.CP Melody checkpoint".
 //
 // Departures from the spec, each forced by contracts §7.6 or by what is implemented:
 // - The spec lists five authored items; a checkpoint has two or three (CHECKPOINT_RULES.authoredItems). The
 //   spec's "vary-the-motif" (M02) lives on in answer-the-question's motif rule and the Make's `.scaleTranspose()`
-//   suggestion; its "respond" (M07) is the Make's two-track suggestion.
+//   suggestion; its "respond" (M07) is answer-the-question's second part.
 // - The page is a lead sheet (`showLeadSheet`): the tune on the staff with its chord symbols above it, read by
 //   the harmony view from the page's own chord track (never shown as code). The prompt names the chords too.
 //   The item is a `dictation` because only a stimulus can be shown as a page; it can also be played, as in
@@ -78,32 +85,51 @@ const PASS_MATCHER: Matcher = {
 
 /** I IV I V, then I IV V I: the question pauses on V, the answer comes home. */
 const PHRASE_CHORDS = "<[0,2,4] [3,5,7] [0,2,4] [4,6,8] [0,2,4] [3,5,7] [4,6,8] [0,2,4]>";
-/** The question: C E G E | F A F | E D C | D, held over G. */
+/** The question, the call on the piano: C E G E | F A F | E D C | D, held over G. Bars 5–8 rest. */
 const QUESTION = "[0 2 4 2] [3 5 3 ~] [2 1 0 ~] [1 ~ ~ ~]";
+const CALL = mel(`<${QUESTION} ~ ~ ~ ~>`);
 /** The answer: bars 1–2 again, then G F D over G and home to C: the question's start, a closed end. */
 const ANSWER = "[0 2 4 2] [3 5 3 ~] [4 3 1 ~] [0 ~ ~ ~]";
-const phrase = (answer: string, sound = "piano") =>
-  code(chords(PHRASE_CHORDS), mel(`<${QUESTION} ${answer}>`, "mel", sound));
-const ANSWER_STARTER = `${TEMPO}${chords(PHRASE_CHORDS)}\n${mel(`<${QUESTION} ⟪~ ~ ~ ~⟫>`)}`;
+/** The response line, on the Rhodes as in U07.L07: the whole eight-bar pattern is the learner's. */
+const reply = (pattern: string) => `vox: n("${pattern}").scale("C4:major").s("rhodes")`;
+/** A response in bars 5–8, after the question. */
+const answered = (answer: string) => code(chords(PHRASE_CHORDS), CALL, reply(`<~ ~ ~ ~ ${answer}>`));
+const ANSWER_STARTER = `${TEMPO}${chords(PHRASE_CHORDS)}\n${CALL}\n${reply("⟪<~ ~ ~ ~ ~ ~ ~ ~>⟫")}`;
 const ANSWER_MATCHER: Matcher = {
   m: "rubric",
   rules: [
     {
+      // Review finding F-02: the response comes in when the call has finished, on its own part. A copy of the
+      // question on `vox`, or an answer written over the question, plays with the call instead of after it.
+      id: "turns",
+      label:
+        "`vox` answers after the piano: the two parts take turns and never start a note on the same beat",
+      required: true,
+      skills: ["M07"],
+      rule: "custom",
+      fn: "call-response",
+      // Never together (U07.L07's Make allows a quarter of the beats): a response that comes in over the
+      // question's last two bars starts with it on 4 of 18 beats, and over its held D on 1 of 21.
+      params: { a: "mel", b: "vox", maxOverlap: 0 },
+    },
+    {
       id: "home",
-      label: "The last note of the tune is degree 1 (C)",
+      label: "The last note of `vox` is degree 1 (C)",
       required: true,
       skills: ["M06"],
       rule: "ends-on-degree",
-      track: "mel",
+      track: "vox",
       degrees: ["1"],
     },
     {
+      // The question and the answer read as one tune, the piano's notes then the Rhodes': the answer's first two
+      // bars repeat the shape of the question's.
       id: "like-it",
       label: "A two-bar group repeats the shape of an earlier one, as the answer's start can repeat bars 1–2",
       required: true,
       skills: ["M02", "F01"],
       rule: "motif-reuse",
-      track: "mel",
+      track: "@melody",
       minRatio: 0.25,
       unitBars: 2,
       shape: "either",
@@ -155,7 +181,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U07"],
   gated: ["M02", "M03", "M04", "M05", "M06", "M07", "M09", "M10", "N07", "F01"],
   levelSetting: ["V04"],
-  version: 3,
+  version: 4,
   authored: [
     {
       kind: "code-modify",
@@ -204,50 +230,81 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "code-modify",
       id: "answer-the-question",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
-        "Bars 1–4 are a question over I IV I V that pauses on degree 2. Write bars 5–8, the highlighted part, as its answer over I IV V I. Start it with the question's first two bars, the same or moved, and end it on degree 1.",
+        "The piano's `mel` line calls with a four-bar question over I IV I V that pauses on degree 2. Write the response on the `vox` line, the Rhodes: after the question, in bars 5–8 over I IV V I, not over it. Start it with the question's first two bars, the same or moved, and end it on degree 1.",
+      // M07 first: the server credits the item to its first skill. Ending on 1 (M06) and starting like the
+      // question (M02, F01) are required rules of the same item.
       skills: [
-        { skill: "M06", w: 0.5 },
-        { skill: "F01", w: 0.3 },
-        { skill: "M02", w: 0.2 },
+        { skill: "M07", w: 0.4 },
+        { skill: "M06", w: 0.3 },
+        { skill: "F01", w: 0.15 },
+        { skill: "M02", w: 0.15 },
       ],
       hints: null,
       code: { starter: ANSWER_STARTER },
-      reference: { solutions: [phrase(ANSWER)], bars: 8 },
+      reference: { solutions: [answered(ANSWER)], bars: 8 },
       matcher: ANSWER_MATCHER,
       constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
       target: { audible: true, showRoll: false },
       tests: [
-        { name: "reference", response: { code: phrase(ANSWER) }, expect: "pass" },
+        { name: "reference", response: { code: answered(ANSWER) }, expect: "pass" },
         {
           name: "the start kept, a new way home: E D C over G, then C",
-          response: { code: phrase("[0 2 4 2] [3 5 3 ~] [4 2 1 ~] [0 ~ ~ ~]") },
+          response: { code: answered("[0 2 4 2] [3 5 3 ~] [4 2 1 ~] [0 ~ ~ ~]") },
+          expect: "pass",
+        },
+        {
+          name: "the start moved up a step, then down home",
+          response: { code: answered("[1 3 5 3] [4 6 4 ~] [4 3 1 ~] [0 ~ ~ ~]") },
+          expect: "pass",
+        },
+        {
+          name: "an octave down, home held",
+          response: { code: answered("[-7 -5 -3 -5] [-4 -2 -4 ~] [-3 -4 -6 ~] [-7@4]") },
           expect: "pass",
         },
         {
           name: "unchanged",
-          response: { code: phrase("~ ~ ~ ~") },
+          response: { code: code(chords(PHRASE_CHORDS), CALL, reply("<~ ~ ~ ~ ~ ~ ~ ~>")) },
           expect: "fail",
           feedback: ["code.unchanged"],
         },
         {
           name: "an answer that ends on 1 but shares nothing with the question",
-          response: { code: phrase("[4 5 4 2] [5 6 5 ~] [4 3 1 ~] [0 ~ ~ ~]") },
+          response: { code: answered("[4 5 4 2] [5 6 5 ~] [4 3 1 ~] [0 ~ ~ ~]") },
           expect: "fail",
           feedback: ["rubric.unmet"],
         },
         {
           name: "the question copied: it pauses again",
-          response: { code: phrase(QUESTION) },
+          response: { code: answered(QUESTION) },
           expect: "fail",
           feedback: ["rubric.unmet"],
         },
         {
-          name: "the question changed too",
+          name: "the answer played over the question, in bars 1–4",
+          response: { code: code(chords(PHRASE_CHORDS), CALL, reply(`<${ANSWER} ~ ~ ~ ~>`)) },
+          expect: "fail",
+          feedback: ["rubric.unmet"],
+        },
+        {
+          name: "the answer in bars 3–6, its first two bars over the question's last two",
+          response: { code: code(chords(PHRASE_CHORDS), CALL, reply(`<~ ~ ${ANSWER} ~ ~>`)) },
+          expect: "fail",
+          feedback: ["rubric.unmet"],
+        },
+        {
+          name: "the answer in bars 4–7, coming in on the question's held D",
+          response: { code: code(chords(PHRASE_CHORDS), CALL, reply(`<~ ~ ~ ${ANSWER} ~>`)) },
+          expect: "fail",
+          feedback: ["rubric.unmet"],
+        },
+        {
+          name: "the answer written on the piano's line",
           response: {
-            code: code(chords(PHRASE_CHORDS), mel(`<[0 2 4 2] [3 5 3 ~] [2 1 0 ~] [0 ~ ~ ~] ${ANSWER}>`)),
+            code: code(chords(PHRASE_CHORDS), mel(`<${QUESTION} ${ANSWER}>`), reply("<~ ~ ~ ~ ~ ~ ~ ~>")),
           },
           expect: "fail",
           feedback: ["code.edit-outside"],
