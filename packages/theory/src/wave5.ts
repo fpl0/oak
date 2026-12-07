@@ -291,38 +291,69 @@ export type ApproachKind =
   | "diatonic-above"
   | "dominant";
 /**
- * How a note approaches the root of `target` (U08.L03): a semitone below or above (chromatic), a scale step
- * below or above (diatonic, in `key`), or its fifth (the dominant approach); `null` otherwise.
+ * How a note approaches the root of `target` (U08.L03), by pitch class, with `key`:
+ * - `diatonic-below` / `diatonic-above`: the note is in the key and is the scale degree next to the target root,
+ *   below or above it, with no note of the scale strictly between them. That is a half step (E into F, B into C
+ *   in C major), a whole step (D into C), or in a seven-note scale an augmented 2nd (F into G♯ in A harmonic
+ *   minor). A 3rd is never a step (C into A is not an approach), and in a five- or six-note scale a gap of three
+ *   half steps is a 3rd, not a step, so it does not count either.
+ * - `chromatic-below` / `chromatic-above`: a half step from the target root on a note the key does not have
+ *   (F♯ into G, A♭ into G in C major). A half step on a note of the key is the diatonic step instead.
+ * - `dominant`: the fifth above (fourth below) the target root.
+ * When the target root is itself outside the key (a secondary dominant's root, F♯ in C major), "the next scale
+ * degree" is still read in the key's scale: F below and G above F♯ are its diatonic approaches in C major.
+ * Without a key: a half step is chromatic, a whole step diatonic; nothing wider counts. `null` otherwise.
  */
 export function approachKind(midi: number, target: ChordId, key: KeySpec | null): ApproachKind | null {
-  const rel = mod(Math.round(midi) - target.rootPc, 12);
-  if (rel === 11) return "chromatic-below";
-  if (rel === 1) return "chromatic-above";
+  const m = Math.round(midi);
+  const rel = mod(m - target.rootPc, 12);
   if (rel === 7) return "dominant";
-  if (rel === 10 || rel === 9 || rel === 2 || rel === 3) {
-    const inKey = key ? degreeInScale(Math.round(midi), key) : rel === 10 || rel === 2;
-    if (inKey) return rel >= 9 ? "diatonic-below" : "diatonic-above";
+  if (!key) {
+    if (rel === 11) return "chromatic-below";
+    if (rel === 1) return "chromatic-above";
+    if (rel === 10) return "diatonic-below";
+    if (rel === 2) return "diatonic-above";
+    return null;
   }
+  if (!degreeInScale(m, key)) {
+    if (rel === 11) return "chromatic-below";
+    if (rel === 1) return "chromatic-above";
+    return null;
+  }
+  const below = scaleStepFrom(target.rootPc, -1, key);
+  const above = scaleStepFrom(target.rootPc, 1, key);
+  if (below !== null && rel === 12 - below) return "diatonic-below";
+  if (above !== null && rel === above) return "diatonic-above";
   return null;
 }
 function degreeInScale(midi: number, key: KeySpec): boolean {
   const s = mod(midi - pcOfSpelled(tonicOf(key)), 12);
   return scaleDefOf(key.mode).degrees.some((d) => degreeSemitones(d) === s);
 }
+/**
+ * The half steps from a target pitch to the key's next scale degree in `dir` (1 up, −1 down), or `null` when
+ * that degree is no step: farther than a whole step, except the augmented 2nd of a seven-note scale.
+ */
+function scaleStepFrom(targetPc: number, dir: 1 | -1, key: KeySpec): number | null {
+  const maxStep = scaleDefOf(key.mode).degrees.length === 7 ? 3 : 2;
+  for (let d = 1; d <= maxStep; d++) if (degreeInScale(targetPc + dir * d, key)) return d;
+  return null;
+}
 
 /**
- * The approach notes to a target root at `targetMidi`, spelled in `key`: one scale step below and above, a
- * semitone below and above, and the fifth below (the dominant approach).
+ * The approach notes to a target root at `targetMidi`, spelled in `key`: the key's next scale degree below and
+ * above (the diatonic approaches), the half step below and above (the chromatic approaches), and the fifth
+ * below (the dominant approach). When the next scale degree is no step (a gap of a 3rd in a pentatonic or
+ * blues scale), the diatonic tone falls back to the whole step, which `approachKind` does not count as an
+ * approach in that key. The half steps are always returned: when one is itself a note of the key (E below F in
+ * C major) it is the same note as the diatonic step, and `approachKind` names it diatonic, not chromatic.
  */
 export function approachTones(
   targetMidi: number,
   key: KeySpec,
 ): Record<ApproachKind, { midi: number; name: string }> {
   const t = Math.round(targetMidi);
-  const scaleStep = (dir: 1 | -1): number => {
-    for (let d = 1; d <= 3; d++) if (degreeInScale(t + dir * d, key)) return t + dir * d;
-    return t + dir * 2;
-  };
+  const scaleStep = (dir: 1 | -1): number => t + dir * (scaleStepFrom(t, dir, key) ?? 2);
   const named = (midi: number, direction?: 1 | -1) => ({
     midi,
     name: spellMidi(midi, direction ? { key, direction } : { key }).name,

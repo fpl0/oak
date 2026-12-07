@@ -11,13 +11,15 @@
 //
 // Grading: S4 compares the bass with `events` at `pitch: "absolute"`; S5 is four fixed two-bar examples. The
 // Make's required rule is `bass-line` with `approach`, which counts every bass note that sits just before a
-// chord change a step or a half step from the next root. Two things about how it counts shape the Make:
-// (1) a root that is itself a step from the next root counts (G before Am), and (2) a root a minor 3rd from
-// the next one counts as a step in the key (C before Am, E before G). So the Make is a soul vamp, I IV I V
-// (C F C G), whose roots never move by a step or a 3rd: its roots-only starter counts 0. A Make without
-// `arrange()` is graded over 16 bars (the loop four times), so an approach into F, the second C or G counts
-// four times and one into the loop's first C three times: one approach note counts at most 4, two at least 7,
-// and `min: 5` is "two of the changes". The rule's "chromatic" kind is any half step, in the key or not.
+// chord change on the next root's neighbour in the key (the scale degree just above or below it, a whole or a
+// half step away) or a half step from it on a note outside the key. A 3rd never counts (C before Am is no
+// step), and a root that is itself a step from the next root does (G before Am). So the Make is a soul vamp,
+// I IV I V (C F C G), whose roots never move by a step: its roots-only starter counts 0, and so do 3rds on
+// beat 4 (D into F, E into G). A Make without `arrange()` is graded over 16 bars (the loop four times), so an
+// approach into F, the second C or G counts four times and one into the loop's first C three times: one
+// approach note counts at most 4, two at least 7, and `min: 5` is "two of the changes", as the prompt asks.
+// The suggestion `outside-the-key` counts the rule's "chromatic" kind, which is only a half step from a note
+// outside the key (F♯ into G); E into F and B into C are half steps in the key, so they are diatonic steps.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 92;
@@ -91,7 +93,7 @@ const ROOT_BASS = {
 
 export default defineLesson({
   id: "U08.L03",
-  version: 4,
+  version: 5,
   title: "Walking Up to It",
   objective:
     "I can lead a bass line into a chord change with an approach note a step or a half step from the next root.",
@@ -426,7 +428,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "lean-into-the-changes",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Write the bass for the second and fourth parts of your song. On beat 4 of at least two bars, add an approach tone: a note a step or a half step from the next chord's root, above or below it. Keep every root on beat 1 and the chords as they are.",
@@ -461,7 +463,7 @@ export default defineLesson({
           },
           {
             id: "outside-the-key",
-            label: "At least one approach tone a half step from the next root",
+            label: "At least one approach tone from outside the key, a half step from the next root",
             required: false,
             skills: ["B03"],
             rule: "bass-line",
@@ -516,6 +518,12 @@ export default defineLesson({
             name: "the F sharp spelled as G flat",
             response: { code: MAKE_WITH("[c2 ~ c2 e1]", "[f1 ~ f1 ~]", "[c2 ~ c2 gb1]", "[g1 ~ g1 ~]") },
             expect: "pass",
+          },
+          {
+            name: "3rds below F and G on beat 4, not steps",
+            response: { code: MAKE_WITH("[c2 ~ c2 d1]", "[f1 ~ f1 ~]", "[c2 ~ c2 e1]", "[g1 ~ g1 ~]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "one approach only",
