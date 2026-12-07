@@ -1,8 +1,9 @@
 // U17.L01 Pivot Chords. A song can leave home and make another note home: a modulation. The smooth way goes
 // through a chord that both keys own, the pivot chord: A minor is vi in C and ii in G. After it comes the new
-// key's own V7 (D7, with the F♯ that C major does not have), and G is home. The learner hears it first as a
-// verse that sets out from C and ends at rest on G, beside the same verse ending on G as a chord that still
-// wants C. What the learner has: numerals in a major key (U06.L02), the circle's neighbours (U03.L07), the
+// key's own V7 (D7, with the F♯ that C major does not have), and G is home. The learner hears it first as one
+// opening, C Am D7 G, that goes on two ways: back to C (C F G C, a G-to-C cadence: D7 was a visit) or on in G
+// (C D7 G G, a second D7-to-G cadence and the tune at rest on G: a modulation). The cadence and where the music
+// settles decide; one chord does not. What the learner has: numerals in a major key (U06.L02), the circle's neighbours (U03.L07), the
 // dominant seventh (U11.L04), D7 before G as V7/V, a one-bar visit (U15.L02), chord names in one `const` that
 // drives chords and bass (U08.L04), a patterned `.scale()` (U03.L05). Not yet: the lift with no door (U17.L02),
 // hearing a move by ear (U17.L03), the relative minor as a destination (U17.L03's Make). Spec:
@@ -53,10 +54,29 @@ const MOVE_TUNE = `<${FIRST_SIX} [4 ~ 6 4] [7 ~ ~ ~]>`;
 /** The tune's key plan: six bars of C major, then two of G major. */
 const PLAN = "<C4:major!6 G3:major!2>";
 
-/** S1 and the Make's starter: the verse that stays in C. */
+/** The Make's starter: the verse that stays in C, C Am F G twice. */
 const STAY = loop("<C Am F G C Am F G>", mel(STAY_TUNE, "C4:major"));
-/** The hook and the target of S5: the second time round Am opens the door, D7 walks through, G is home. */
+/** S3's verse and the target of S5: the second time round Am opens the door, D7 walks through, G is home. */
 const HOOK = loop("<C Am F G C Am D7 G>", mel(MOVE_TUNE, PLAN));
+
+/**
+ * S1: one opening, two endings. Both verses open C Am D7 G (E G E | C | D F♯ D | G) and play bar 5, C, the same
+ * (E G E). Then the first goes back to C, C F G C (F A F | B G D | C): D7 and G were a visit, and G to C closes
+ * the verse at home. The second carries on in G, D7 G G (F♯ A F♯ | B G D | G): D7 to G a second time, and the tune
+ * comes to rest on G. The visit spells the F♯ as a step from outside C (`3#`); the move reads bars 3 to 8 in G.
+ */
+const OPENING_IN_C = "[2 ~ 4 2] [0 ~ ~ ~] [1 ~ 3# 1] [4 ~ ~ ~]";
+const VISIT = loop(
+  "<C Am D7 G C F G C>",
+  mel(`<${OPENING_IN_C} [2 ~ 4 2] [3 ~ 5 3] [6 ~ 4 1] [0 ~ ~ ~]>`, "C4:major"),
+);
+const SETTLE = loop(
+  "<C Am D7 G C D7 G G>",
+  mel(
+    "<[2 ~ 4 2] [0 ~ ~ ~] [4 ~ 6 4] [7 ~ ~ ~] [5 ~ 7 5] [6 ~ 8 6] [9 ~ 7 4] [7 ~ ~ ~]>",
+    "<C4:major!2 G3:major!6>",
+  ),
+);
 
 /** S2 and S4: the door on its own. */
 const DOOR = loop("<C Am D7 G>");
@@ -108,7 +128,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U17.L01",
-  version: 6,
+  version: 7,
   title: "Pivot Chords",
   objective:
     "I can change key through a chord that both keys share: Am is vi in C and ii in G, then D7 brings G home.",
@@ -135,22 +155,22 @@ export default defineLesson({
       title: "Same chord, new home",
       minutes: 1,
       ui: { panels: ROLL, rollLabels: "note", band: DRUMS },
-      example: { id: "hook", code: HOOK, bars: 8 },
+      example: { id: "hook", code: SETTLE, bars: 8 },
       exercise: {
         kind: "listen",
         id: "same-chord-new-home",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both versions of the eight-bar verse. Both end on G in bar 8; the second changes bar 7, chord and tune. Listen for the last G each time: does it sound like a pause that wants to go on, or like home?",
+          "Listen to two verses with the same first four bars: C, Am, D7, G. Then the first plays C, F, G, C, and the second C, D7, G, G. Listen for which one has changed key, and what tells you: the chord its last cadence lands on, and the note its tune comes to rest on.",
         skills: [{ skill: "H14", w: 1 }],
         hints: null,
         tests: [],
         items: [
-          { code: STAY, caption: "C, Am, F, G, twice. Hold the last G in your ear.", bars: 8 },
+          { code: VISIT, caption: "C, Am, D7, G, then C, F, G, C. Where does it come to rest?", bars: 8 },
           {
-            code: HOOK,
-            caption: "The second time round, bar 7 is D7. Hear where the last G sits now.",
+            code: SETTLE,
+            caption: "The same four bars, then C, D7, G, G. Where does it come to rest now?",
             bars: 8,
           },
         ],
