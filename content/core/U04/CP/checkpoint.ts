@@ -2,13 +2,21 @@
 // spelling family (I02, I03; its augmented and diminished level opens at U05.L03, so items stay at levels
 // 1–3 here) and the in-key interval ear family (E06, level-setting). These authored items cover what no
 // family measures: naming three intervals with their quality, the tritone among them (I02, I03); a second
-// voice a 3rd above a riff, played together with `,` (I01, I05); counting a distance in degrees with both
-// ends included (I01, so that it has two items). Then the checkpoint Make: a riff in two voices over the
-// Band with notes played together. Spec: content/specs/U04.md, "U04.CP Interval checkpoint".
+// voice a 3rd above a riff, played together with `,` (I01, I02: built in the key, so each 3rd gets its own
+// quality); hearing a pull let go, in C and in F (I05, I03). Then the checkpoint Make: a riff in two voices
+// over the Band with notes played together (I01). Spec: content/specs/U04.md, "U04.CP Interval checkpoint".
+//
+// Review finding F-01 (the foundation review): I05 was credited by `,` alone, in thirds-together and in the
+// Make, and neither asked for a judgement of consonance. hear-the-pull asks for it: two phrases of pairs in one
+// key, one of them stays at rest and the other has the move U04.L03 teaches, the tritone closing in to a 3rd;
+// which phrase, and which pair pulls. Then the same in F major, its tritone E–B♭. It took the place of
+// count-the-distance (degree 2 up to 6, I01): a checkpoint has three authored items at most, and the Make now
+// counts for I01, so I01 still has two items. The server credits an item to its first skill
+// (server/src/services/gates.ts, course.ts), so I05 is first on hear-the-pull and nowhere else.
 //
 // Checked after U05.L01 (its place in the default order): `.transpose("3M")` and `,` are the learner's;
 // augmented and diminished as words wait for U05.L03, except the tritone, which U04.L03 named.
-import { type CheckpointDef, defineCheckpoint } from "@oak/content-kit";
+import { type CheckpointDef, defineCheckpoint, type Exercise, type KeySpec } from "@oak/content-kit";
 
 const BPM = 96;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
@@ -32,13 +40,101 @@ const MAKE_MEL = "<[0 2 4 2] [3 5 4 ~]>";
 const MAKE_VOX = "<[2 4 6 4] [5 7 6 ~]>";
 const TWO_LINES = `${TEMPO}${line("mel", MAKE_MEL)}\n${line("vox", MAKE_VOX, ".gain(.7)")}`;
 
+// --- hear-the-pull -----------------------------------------------------------------------------------------
+
+type Identify = Extract<Exercise, { kind: "identify" }>;
+type Fact = Extract<Exercise, { kind: "fact" }>;
+const C_MAJOR: KeySpec = { tonic: "C", mode: "major" };
+const F_MAJOR: KeySpec = { tonic: "F", mode: "major" };
+/** Pairs of notes, both at once, one pair a beat, on the piano. */
+const pairs = (pattern: string) => `${TEMPO}keys: note("${pattern}").s("piano")`;
+/**
+ * Two phrases of four pairs in C: C–G (P5), D–F (m3), then B–D (m3) or B–F (the tritone), then C–E (M3). The
+ * tritone closes in to the 3rd, B up to C and F down to E, as in U04.L03; B–D to C–E is 3rds all the way.
+ */
+const C_REST = "[c4,g4] [d4,f4] [b3,d4] [c4,e4]";
+const C_PULL = "[c4,g4] [d4,f4] [b3,f4] [c4,e4]";
+/** The same up a 4th, in F: F–C, G–B♭, then E–G or E–B♭ (the tritone, degrees 7 and 4), then F–A. */
+const F_REST = "[f4,c5] [g4,bb4] [e4,g4] [f4,a4]";
+const F_PULL = "[f4,c5] [g4,bb4] [e4,bb4] [f4,a4]";
+const PHRASE_WRONG =
+  "Not that one: that phrase blends all the way. Play both again and listen for a pair that rubs, as if it must move on, and lets go into the pair after it.";
+const PAIR_WRONG =
+  "Not that pair: it blends. The pair that pulls in a major key is six half steps apart, degrees 4 and 7.";
+/** Which phrase has the move: the two phrases in turn, then each on its own card. */
+const whichPhrase = (
+  id: string,
+  key: KeySpec,
+  name: string,
+  first: string,
+  second: string,
+  right: 1 | 2,
+): Identify => ({
+  kind: "identify",
+  id,
+  version: 1,
+  role: "checkpoint",
+  key,
+  prompt: `${name}: phrase 1 plays, then phrase 2. Pick the phrase in which a pair that pulls lets go into a pair at rest.`,
+  skills: [{ skill: "I05", w: 1 }],
+  hints: null,
+  stimulus: { src: "code", code: pairs(`<[${first}] [${second}]>`), bars: 2, showCode: false },
+  cue: { context: "tonic-chord", countInBars: 0, click: false, replays: -1 },
+  answer: {
+    ui: "choice",
+    layout: "audio-cards",
+    options: [
+      { id: "phrase-1", label: "Phrase 1", audio: pairs(first) },
+      { id: "phrase-2", label: "Phrase 2", audio: pairs(second) },
+    ],
+  },
+  correct: { choice: [`phrase-${right}`] },
+  feedbackText: { "id.wrong": PHRASE_WRONG },
+  tests: [
+    { name: `phrase ${right}`, response: { answer: { choice: [`phrase-${right}`] } }, expect: "pass" },
+    {
+      name: `phrase ${3 - right}: 3rds, a 5th, nothing that pulls`,
+      response: { answer: { choice: [`phrase-${3 - right}`] } },
+      expect: "fail",
+      feedback: ["id.wrong"],
+    },
+  ],
+});
+/** Which pair pulls: the pairs of both phrases, by name. */
+const whichPair = (
+  id: string,
+  key: KeySpec,
+  name: string,
+  options: { id: string; label: string }[],
+  right: string,
+  tests: Fact["tests"],
+): Fact => ({
+  kind: "fact",
+  id,
+  version: 1,
+  role: "checkpoint",
+  key,
+  prompt: `In that ${name} phrase, which pair pulls?`,
+  skills: [
+    { skill: "I05", w: 0.6 },
+    { skill: "I03", w: 0.4 },
+  ],
+  hints: null,
+  answer: { ui: "choice", options },
+  correct: { choice: [right] },
+  feedbackText: { "id.wrong": PAIR_WRONG },
+  spelling: "strict",
+  order: "set",
+  tests,
+});
+
 export const checkpoint: CheckpointDef = defineCheckpoint({
   id: "U04.CP",
   title: "Interval checkpoint",
   covers: ["U04"],
   gated: ["I01", "I02", "I03", "I05"],
   levelSetting: ["E06"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "fact",
@@ -113,13 +209,15 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "code-modify",
       id: "thirds-together",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
         "Give every note of this riff a second note a 3rd above it, in the key, sounding at the same time. Write each pair in brackets with `,`: `n` 0 becomes `[0,2]`. Keep the rest where it is. Done when every note has its 3rd above.",
+      // Building a 3rd in the key (I01), each one major or minor as the key gives it (I02). The `,` is the code
+      // that plays them together, not a judgement of consonance: I05 is hear-the-pull's (review finding F-01).
       skills: [
-        { skill: "I01", w: 0.5 },
-        { skill: "I05", w: 0.5 },
+        { skill: "I01", w: 0.7 },
+        { skill: "I02", w: 0.3 },
       ],
       hints: null,
       code: { starter: deg(`⟪${RIFF}⟫`) },
@@ -212,26 +310,95 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       ],
     },
     {
-      kind: "fact",
-      id: "count-the-distance",
+      kind: "all",
+      id: "hear-the-pull",
       version: 1,
       role: "checkpoint",
       prompt:
-        "Count the distance from degree 2 up to degree 6 in any major key, in degrees, both ends included. Enter the number: 3 for a 3rd.",
-      skills: [{ skill: "I01", w: 1 }],
+        "Two phrases in C major, then two in F major, each four pairs of notes played at once. In each key one phrase blends all the way; in the other a pair pulls, then lets go into a pair at rest. Pick that phrase, then name the pair that pulls.",
+      // I05 first: the server credits the item to its first skill. Naming the pair that pulls is the tritone
+      // again (I03), in a second key.
+      skills: [
+        { skill: "I05", w: 0.8 },
+        { skill: "I03", w: 0.2 },
+      ],
       hints: null,
-      answer: { ui: "number" },
-      correct: { number: 5 },
-      // The catalog line says "Listen to both", but a fact has no sound.
-      feedbackText: {
-        "id.wrong": "Not {got}. Count every degree on the way, both ends included: 2 3 4 5 6.",
-      },
-      spelling: "strict",
-      order: "set",
-      tests: [
-        { name: "a 5th", response: { answer: { number: 5 } }, expect: "pass" },
-        { name: "the gap, not the count: 4", response: { answer: { number: 4 } }, expect: "fail" },
-        { name: "one too many: 6", response: { answer: { number: 6 } }, expect: "fail" },
+      tests: [],
+      parts: [
+        whichPhrase("pull-in-c", C_MAJOR, "C major", C_REST, C_PULL, 2),
+        whichPair(
+          "pair-in-c",
+          C_MAJOR,
+          "C major",
+          [
+            { id: "c-g", label: "C and G" },
+            { id: "d-f", label: "D and F" },
+            { id: "b-d", label: "B and D" },
+            { id: "b-f", label: "B and F" },
+            { id: "c-e", label: "C and E" },
+          ],
+          "b-f",
+          [
+            { name: "B and F, the tritone", response: { answer: { choice: ["b-f"] } }, expect: "pass" },
+            {
+              name: "B and D: the other phrase's pair, a 3rd",
+              response: { answer: { choice: ["b-d"] } },
+              expect: "fail",
+              feedback: ["id.wrong"],
+            },
+            {
+              name: "C and E: the pair it lets go into",
+              response: { answer: { choice: ["c-e"] } },
+              expect: "fail",
+              feedback: ["id.wrong"],
+            },
+            {
+              name: "C and G: the open 5th",
+              response: { answer: { choice: ["c-g"] } },
+              expect: "fail",
+              feedback: ["id.wrong"],
+            },
+          ],
+        ),
+        whichPhrase("pull-in-f", F_MAJOR, "F major", F_PULL, F_REST, 1),
+        whichPair(
+          "pair-in-f",
+          F_MAJOR,
+          "F major",
+          [
+            { id: "f-c", label: "F and C" },
+            { id: "g-bb", label: "G and B♭" },
+            { id: "e-g", label: "E and G" },
+            { id: "e-bb", label: "E and B♭" },
+            { id: "f-a", label: "F and A" },
+          ],
+          "e-bb",
+          [
+            {
+              name: "E and B♭, the tritone of F",
+              response: { answer: { choice: ["e-bb"] } },
+              expect: "pass",
+            },
+            {
+              name: "E and G: the other phrase's pair, a 3rd",
+              response: { answer: { choice: ["e-g"] } },
+              expect: "fail",
+              feedback: ["id.wrong"],
+            },
+            {
+              name: "F and A: the pair it lets go into",
+              response: { answer: { choice: ["f-a"] } },
+              expect: "fail",
+              feedback: ["id.wrong"],
+            },
+            {
+              name: "G and B♭: a 3rd with the flat in it",
+              response: { answer: { choice: ["g-bb"] } },
+              expect: "fail",
+              feedback: ["id.wrong"],
+            },
+          ],
+        ),
       ],
     },
   ],
@@ -247,12 +414,14 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-duet",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "Two voices",
     prompt:
       "The starter plays two voices on two lines, `mel` and `vox`. Rewrite the riff so notes play together with `,` in one pattern. 3rds and 6ths blend; a 2nd or the tritone adds tension. Done when at least one `,` makes notes sound at once.",
-    skills: [{ skill: "I05", w: 1 }],
+    // Two voices at a distance, written by the learner: I01. Its one required rule is that notes play together
+    // with `,`, which says nothing of consonance, so it no longer counts for I05 (review finding F-01).
+    skills: [{ skill: "I01", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
     bpm: BPM,
@@ -267,7 +436,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         id: "together",
         label: "`,` used in a pattern, so notes play at once",
         required: true,
-        skills: ["I05"],
+        skills: ["I01"],
         rule: "uses",
         tool: "tb.mini.stack",
       },
