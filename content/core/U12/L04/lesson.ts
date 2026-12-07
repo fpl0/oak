@@ -10,7 +10,8 @@
 // How it is graded (AUTHORING §17, §19): numerals with sevenths are an `rn-palette` with `allow: ["sevenths"]`,
 // read by degree and quality, never as text (`V` for `V7` is `harmony.rn-quality`); the Play from the page step
 // writes `changes` by name and is graded as chords, pitch classes and lowest note per onset (`pcset`, `bass:
-// true`). The ear step is three trials of `fam.har.progression` at level 5 and is not one of the graded checks.
+// true`), and the tune's bar 3, left out of the starter and read off the staff, note for note with its lengths
+// (`events`). The ear step is three trials of `fam.har.progression` at level 5 and is not one of the graded checks.
 // The Make's one required rule is `chord-qualities` at seventh depth with `contains: ["maj7", "m7", "7"]`: the
 // starter's four bars of Cmaj7 fail it, a loop without the dominant seventh fails it.
 import { defineLesson, type HintLadder, type LeadSheetSpec } from "@oak/content-kit";
@@ -48,11 +49,14 @@ const SOUL_LOOP = loop("<C^7 Am7 Dm7 G7>");
 /**
  * S5, Play from the page: a tune in G major whose every bar is three notes of the chord under it (B D B over
  * Gmaj7, C E C over Am7, D F♯ D over Bm7, E G over Cmaj7). The page shows the tune; the prompt gives the
- * numerals Imaj7 ii7 iii7 IVmaj7.
+ * numerals Imaj7 ii7 iii7 IVmaj7. The starter leaves bar 3 of the tune out (a rest bar): D, a rest, F♯, D is
+ * read off the staff, so the step cannot be done from the numerals alone.
  */
-const PAGE_TUNE = mel("<[2 ~ 4 2] [3 ~ 5 3] [4 ~ 6 4] [5 ~ 7 ~]>", "G4:major");
-const page = (form: string) => loop(form, PAGE_TUNE);
-const PAGE_STARTER = page("<⟪G^7 G^7 G^7 G^7⟫>");
+const TUNE_BAR_3 = "[4 ~ 6 4]";
+const tune = (bar3: string) => mel(`<[2 ~ 4 2] [3 ~ 5 3] ${bar3} [5 ~ 7 ~]>`, "G4:major");
+const PAGE_TUNE = tune(TUNE_BAR_3);
+const page = (form: string, bar3 = TUNE_BAR_3) => loop(form, tune(bar3));
+const PAGE_STARTER = page("<⟪G^7 G^7 G^7 G^7⟫>", "⟪~⟫");
 const PAGE_SOLUTION = page("<G^7 Am7 Bm7 C^7>");
 /**
  * The lead sheet: the tune, and only the first bar's symbol (the starter already holds it); the other three would
@@ -81,7 +85,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U12.L04",
-  version: 4,
+  version: 5,
   title: "Diatonic Sevenths in Major",
   objective:
     "I can name the seventh chord on every degree of a major key, Imaj7 to viiø7, and write them by name.",
@@ -259,36 +263,53 @@ export default defineLesson({
       id: "S5",
       kind: "modify",
       title: "Play from the page",
-      minutes: 1.5,
+      minutes: 1.75,
       graded: true,
       // U12's "Play from the page" (AUTHORING §4): the tune is shown only as a lead sheet, with no chord symbols;
-      // the numerals are in the prompt and the key signature says the key.
+      // the numerals are in the prompt and the key signature says the key. Bar 3 of the tune is not in the
+      // starter: it is read off the staff, and the tune is graded with the chords.
       ui: { panels: LEAD, leadSheet: LEAD_SHEET, band: DRUMS },
       example: { id: "the-page", code: code(PAGE_TUNE), bars: 4 },
       exercise: {
         kind: "code-modify",
         id: "play-from-the-page",
-        version: 1,
+        version: 2,
         role: "check",
         key: G_MAJOR,
         prompt:
-          "Write the four chords of the page by name in `changes`, one per bar. The tune is in G major (one sharp, F♯), and the numerals are Imaj7, ii7, iii7, IVmaj7. Bar 1, `G^7`, is already right; the starter repeats it in every bar.",
-        skills: [{ skill: "C08", w: 1 }],
+          "Write the four chords by name in `changes`, one per bar: Imaj7, ii7, iii7, IVmaj7 in G major. Bar 1, `G^7`, is already right. Then read bar 3 of the tune off the staff and write it in `mel` in place of the `~` (`0` is the G above middle C). Done when chords and tune match the page.",
+        skills: [
+          { skill: "C08", w: 0.8 },
+          { skill: "N07", w: 0.2 },
+        ],
         code: { starter: PAGE_STARTER },
         reference: { solutions: [PAGE_SOLUTION], bars: 4 },
-        // A chord is its notes: the pitch classes at each onset and the lowest one (contracts §6.7).
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
+        // A chord is its notes: the pitch classes at each onset and the lowest one (contracts §6.7). The tune is
+        // its notes and their lengths, so bar 3 read off the staff counts note for note.
+        matcher: {
+          m: "all",
+          of: [
+            { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
+            { m: "events", pitch: "absolute", rhythm: "onsets+durations", durations: true, tracks: ["mel"] },
+          ],
+        },
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false },
         feedbackText: {
           "harmony.pcset":
             "Bar {bar}: your chord has {got}; the page wants {exp}. Count up G major from G, then give each degree the seventh the key gives it.",
+          "melody.wrong-degree":
+            "Bar {bar}, {beatLabel}: the page has another note here. Find its line or space on the staff and count up from G, `0`; the key signature makes every F an F♯.",
+          "melody.missing-note":
+            "Bar {bar}, {beatLabel}: the page has a note starting here. Read it off the staff and write it in `mel`.",
+          "melody.extra-note":
+            "Bar {bar}, {beatLabel}: no note starts here on the page. Check where the staff has its rest.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         hints: ladder(
-          "Which letters stand on degrees 1, 2, 3 and 4 of G major?",
-          "G, A, B and C. Degrees 1 and 4 get a major seventh chord, written `^7` after the letter; 2 and 3 get a minor seventh chord, `m7`.",
-          "Bar 1 stays as it is and bar 2 is `Am7`. Bars 3 and 4 follow the same two rules.",
+          "Two jobs: the chords from the numerals, and bar 3 of the tune from the staff. Which letters stand on degrees 1, 2, 3 and 4 of G major?",
+          "G, A, B and C. Degrees 1 and 4 get a major seventh chord, written `^7` after the letter; 2 and 3 get a minor seventh chord, `m7`. Bar 3 of the tune holds four beats, like bar 1; one of them is a rest.",
+          "Bar 2 is `Am7`, and bars 3 and 4 follow the same two rules. In bar 3 of the tune the first note is D, `4`, and the highest is F♯ on the top line.",
         ),
         tests: [
           { name: "reference", response: { code: PAGE_SOLUTION }, expect: "pass" },
@@ -298,10 +319,38 @@ export default defineLesson({
             expect: "pass",
           },
           {
-            name: "unchanged: Gmaj7 in every bar",
-            response: { code: page("<G^7 G^7 G^7 G^7>") },
+            name: "bar 3 of the tune in two halves",
+            response: { code: page("<G^7 Am7 Bm7 C^7>", "[[4 ~] [6 4]]") },
+            expect: "pass",
+          },
+          {
+            name: "the rest written as -",
+            response: { code: page("<[G^7] [Am7] [Bm7] [C^7]>", "[4 - 6 4]") },
+            expect: "pass",
+          },
+          {
+            name: "unchanged: Gmaj7 in every bar, no bar 3",
+            response: { code: page("<G^7 G^7 G^7 G^7>", "~") },
             expect: "fail",
             feedback: ["code.unchanged"],
+          },
+          {
+            name: "the chords right, bar 3 of the tune left out",
+            response: { code: page("<G^7 Am7 Bm7 C^7>", "~") },
+            expect: "fail",
+            feedback: ["melody.missing-note"],
+          },
+          {
+            name: "bar 3 read a step low: C, E, C",
+            response: { code: page("<G^7 Am7 Bm7 C^7>", "[3 ~ 5 3]") },
+            expect: "fail",
+            feedback: ["melody.wrong-degree"],
+          },
+          {
+            name: "the rest on beat 3: D, F♯, a rest, D",
+            response: { code: page("<G^7 Am7 Bm7 C^7>", "[4 6 ~ 4]") },
+            expect: "fail",
+            feedback: ["melody.extra-note", "melody.missing-note"],
           },
           {
             name: "C7 for C^7: IV gets a major seventh",
