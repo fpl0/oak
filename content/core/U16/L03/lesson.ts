@@ -10,7 +10,8 @@
 //
 // How it is graded (AUTHORING §17, §19.6): the Play from the page step writes `changes` by name from a lead
 // sheet with the numerals in the prompt and is graded as chords, pitch classes and lowest note per onset
-// (`pcset`, `bass: true`); numerals are an `rn-palette` with `allow: ["triads", "borrowed"]`, read by degree,
+// (`pcset`, `bass: true`), and the tune's bar 2, left out of the starter and read off the staff with its C♮, note
+// for note (`events`); numerals are an `rn-palette` with `allow: ["triads", "borrowed"]`, read by degree,
 // chroma and quality (`iii` for ♭III is `harmony.rn-degree`, `IV` for iv `harmony.rn-case`); the ear step is
 // four fixed endings with a three-way choice (`fam.har.cadence` has no minor plagal category). The Make's one
 // required rule is `contains-rn` with `bIII`: the starter has none, a loop with the key's own E minor fails.
@@ -67,11 +68,15 @@ const FOUR_CHORDS = held("<C Eb F Fm>");
 
 /**
  * S4, Play from the page: four bars in D major whose tune is the hook's shape (5 ♭7 5 over ♭III, ♭6 over iv).
- * In D, ♭III is F, IV is G and iv is G minor: three white-key roots.
+ * In D, ♭III is F, IV is G and iv is G minor: three white-key roots. Engraved: A A F♯ | A C♮ A | B B G | B♭ B♭ G.
+ * The starter leaves bar 2 of the tune out (a rest bar): A, a rest, C♮, A is read off the staff, the natural
+ * sign against the key signature's C♯ with it.
  */
-const PAGE_TUNE = mel("<[4 ~ 4 2] [4 ~ 6b 4] [5 ~ 5 3] [5b ~ 5b 3]>", "D4:major");
-const page = (form: string) => held(form, PAGE_TUNE);
-const PAGE_STARTER = page("<⟪D D D D⟫>");
+const TUNE_BAR_2 = "[4 ~ 6b 4]";
+const tune = (bar2: string) => mel(`<[4 ~ 4 2] ${bar2} [5 ~ 5 3] [5b ~ 5b 3]>`, "D4:major");
+const PAGE_TUNE = tune(TUNE_BAR_2);
+const page = (form: string, bar2 = TUNE_BAR_2) => held(form, tune(bar2));
+const PAGE_STARTER = page("<⟪D D D D⟫>", "⟪~⟫");
 const PAGE_SOLUTION = page("<D F G Gm>");
 /** The lead sheet: the tune and only bar 1's symbol (the starter already holds it); the rest would give it away. */
 const LEAD_SHEET: LeadSheetSpec = {
@@ -159,7 +164,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U16.L03",
-  version: 4,
+  version: 5,
   title: "♭III & Minor Plagal",
   objective:
     "I can use ♭III beside iv, ♭VI and ♭VII, name all four as C minor's chords, and hear iv close into I.",
@@ -290,46 +295,91 @@ export default defineLesson({
       id: "S4",
       kind: "modify",
       title: "Play from the page",
-      minutes: 1.5,
+      minutes: 1.75,
       graded: true,
       // U16's "Play from the page" (AUTHORING §4): the tune is shown only as a lead sheet with bar 1's symbol and
       // no others (they would give the answer away); the numerals are in the prompt, the key signature says the key.
+      // Bar 2 of the tune is not in the starter: it is read off the staff, C♮ included, and graded with the chords.
       ui: { panels: LEAD, leadSheet: LEAD_SHEET, band: DRUMS },
       example: { id: "the-page", code: code(PAGE_TUNE), bars: 4 },
       exercise: {
         kind: "code-modify",
         id: "play-from-the-page",
-        version: 1,
+        version: 2,
         role: "check",
         key: D,
         prompt:
-          "The staff shows four bars of a tune in D major (two sharps, F♯ and C♯). Their numerals are I, ♭III, IV, iv. In `changes`, replace the D in bars 2, 3 and 4 with the chord each numeral names, written by name. Bar 1 stays D.",
-        skills: [{ skill: "H13", w: 1 }],
+          "The staff shows a tune in D major (F♯, C♯); its numerals are I, ♭III, IV, iv. In `changes`, replace the D in bars 2 to 4 with each numeral's chord, by name. Then read bar 2 of the tune off the staff, natural sign included, and write it in `mel` in place of the `~`.",
+        skills: [
+          { skill: "H13", w: 0.8 },
+          { skill: "N07", w: 0.2 },
+        ],
         code: { starter: PAGE_STARTER },
         reference: { solutions: [PAGE_SOLUTION], bars: 4 },
         // A chord is its notes: the pitch classes at each onset and the lowest one (contracts §6.7); `durations`:
-        // and it lasts as the page's does, so a chord cut to a click is not the page's.
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"], durations: true },
+        // and it lasts as the page's does, so a chord cut to a click is not the page's. The tune is its notes and
+        // their lengths, so bar 2 read off the staff counts note for note, the natural with it.
+        matcher: {
+          m: "all",
+          of: [
+            { m: "pcset", perOnset: true, bass: true, tracks: ["chords"], durations: true },
+            { m: "events", pitch: "absolute", rhythm: "onsets+durations", durations: true, tracks: ["mel"] },
+          ],
+        },
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false },
         feedbackText: {
           "harmony.pcset":
             "Bar {bar}: your chord has {got}; the page wants {exp}. Find each root's degree in D major first, then lower it where the numeral has a flat.",
+          "melody.wrong-degree":
+            "Bar {bar}, {beatLabel}: the page has another note here. Find its line or space and count from D, `0`. A natural sign cancels the key signature's sharp for that note: it sounds a half step under the key's own.",
+          "melody.missing-note":
+            "Bar {bar}, {beatLabel}: the page has a note starting here. Read it off the staff and write it in `mel`.",
+          "melody.extra-note":
+            "Bar {bar}, {beatLabel}: no note starts here on the page. Check where the staff has its rest.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         hints: ladder(
-          "Which letters stand on degrees 1, 3 and 4 of D major?",
-          "D, F♯ and G. ♭III lowers the root on 3 a half step and puts a major chord on it; iv is the minor chord on 4.",
-          "Bar 1 stays D and bar 3 is `G`. Bar 2's root is F♯ lowered; bar 4 is bar 3 made minor.",
+          "Two jobs: the chords from the numerals, and bar 2 of the tune from the staff. Which letters stand on degrees 1, 3 and 4 of D major?",
+          "D, F♯ and G. ♭III lowers the root on 3 a half step and puts a major chord on it; iv is the minor chord on 4. In bar 2 of the tune, the natural sign takes the key signature's sharp off one C.",
+          "Bar 1 stays D and bar 3 is `G`. Bar 2's root is F♯ lowered; bar 4 is bar 3 made minor. Bar 2 of the tune opens on A, like bar 1, and its C♮ is degree 7 lowered.",
         ),
         tests: [
           { name: "reference", response: { code: PAGE_SOLUTION }, expect: "pass" },
           { name: "each bar in brackets", response: { code: page("<[D] [F] [G] [Gm]>") }, expect: "pass" },
           {
-            name: "unchanged: D in every bar",
-            response: { code: page("<D D D D>") },
+            name: "bar 2 of the tune in two halves",
+            response: { code: page("<D F G Gm>", "[[4 ~] [6b 4]]") },
+            expect: "pass",
+          },
+          {
+            name: "the rest written as -",
+            response: { code: page("<[D] [F] [G] [Gm]>", "[4 - 6b 4]") },
+            expect: "pass",
+          },
+          {
+            name: "unchanged: D in every bar, no bar 2",
+            response: { code: page("<D D D D>", "~") },
             expect: "fail",
             feedback: ["code.unchanged"],
+          },
+          {
+            name: "the chords right, bar 2 of the tune left out",
+            response: { code: page("<D F G Gm>", "~") },
+            expect: "fail",
+            feedback: ["melody.missing-note"],
+          },
+          {
+            name: "the natural ignored: C♯ for C♮",
+            response: { code: page("<D F G Gm>", "[4 ~ 6 4]") },
+            expect: "fail",
+            feedback: ["melody.wrong-degree"],
+          },
+          {
+            name: "bar 2 read a step high: B, D, B",
+            response: { code: page("<D F G Gm>", "[5 ~ 7 5]") },
+            expect: "fail",
+            feedback: ["melody.wrong-degree"],
           },
           {
             name: "F#m for F: the key's own iii",
