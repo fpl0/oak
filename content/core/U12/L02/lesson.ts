@@ -149,7 +149,7 @@ const singPart = (
 
 export default defineLesson({
   id: "U12.L02",
-  version: 4,
+  version: 5,
   title: "Dominant vs Major 7",
   objective:
     "I can hear a major seventh chord from a dominant seventh on the same root: one half step apart, one rests and the other leans.",

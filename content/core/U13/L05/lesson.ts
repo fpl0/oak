@@ -89,7 +89,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U13.L05",
-  version: 4,
+  version: 5,
   title: "Triplets",
   objective:
     "I can play three even notes in the time of two with .ply(3) or a bracket of three, write a roll, and read a triplet on the staff.",
