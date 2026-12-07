@@ -68,7 +68,7 @@ const SING_HINTS: HintLadder = [
 
 export default defineLesson({
   id: "U03.L03",
-  version: 4,
+  version: 5,
   title: "Restless Neighbours",
   objective: "I can hear degrees 2 and 4 lean home, sing them there, and reach below or above home with `n`.",
   key: { tonic: "C", mode: "major" },

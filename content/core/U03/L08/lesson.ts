@@ -48,7 +48,7 @@ const MAKE_STARTER = deg("<[0 4 7 9] [7 4 2 0]>");
 
 export default defineLesson({
   id: "U03.L08",
-  version: 4,
+  version: 5,
   title: "Solfège",
   objective: "I can sing degrees on syllables, do for home in any key, and write a line I can sing.",
   key: { tonic: "C", mode: "major" },

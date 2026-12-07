@@ -62,7 +62,7 @@ const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L03",
-  version: 4,
+  version: 5,
   title: "Diminished & Augmented",
   objective:
     "I can build and hear the two restless triads: two minor 3rds (diminished) and two major 3rds (augmented).",
@@ -301,7 +301,7 @@ export default defineLesson({
           "Oak plays one chord at a time, each on a new note. Pick its kind: major, minor, diminished or augmented.",
         skills: [{ skill: "E08", w: 1 }],
         hints: [
-          { text: "First decide settled or restless: major and minor can end a song, the other two cannot." },
+          { text: "First decide settled or restless: heard on its own, a major or minor chord can sound finished, the other two rarely do." },
           {
             text: "If it is settled, is it bright (major) or darker (minor)? If restless, does it sound squeezed and dark (diminished) or stretched and bright (augmented)?",
           },
