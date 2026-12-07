@@ -332,8 +332,10 @@ describe("fact decks", () => {
     expect([...kinds].sort()).toEqual(["Ad", "Mm", "PP", "mM"].sort());
     const sum = INTERVAL_NAMES.cards.find((c) => c.id === "fact.int.invert-sum");
     const nums = INVERSION_ROWS.map(([, , name]) => {
-      const a = theory.parseInterval(name) as theory.IntervalParts;
-      const b = theory.parseInterval(theory.invertInterval(name)) as theory.IntervalParts;
+      const a = theory.parseInterval(name) as NonNullable<ReturnType<typeof theory.parseInterval>>;
+      const b = theory.parseInterval(theory.invertInterval(name)) as NonNullable<
+        ReturnType<typeof theory.parseInterval>
+      >;
       return a.num + b.num;
     });
     expect([sum?.gate, sum?.answer.text, [...new Set(nums)]]).toEqual(["U12.L06", ["9"], [9]]);
