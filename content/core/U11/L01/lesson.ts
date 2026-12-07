@@ -1,7 +1,7 @@
 // U11.L01 Five Notes, No Wrong Ones. The major pentatonic is the major scale without its two half steps:
-// degrees 1 2 3 5 6, no 4 and no 7. Over the four-chord loop none of its notes clashes with a chord (the worst
-// any of them does is add a colour: E over F, C over G), so the learner can improvise by editing: change any
-// number and it still fits. In code it is `.scale("C4:major:pentatonic")` (unlocked here), and `n` counts the
+// degrees 1 2 3 5 6, no 4 and no 7. Over the four-chord loop it is a safe palette, not a guarantee: no note
+// grinds for long, though some are tenser over some chords (C over G, a half step above B) and should move on,
+// so the learner can improvise by editing: change any number and it still works. In code it is `.scale("C4:major:pentatonic")` (unlocked here), and `n` counts the
 // scale's own five notes, so "degree − 1" no longer holds: n 3 is degree 5, n 4 is degree 6. What the learner
 // has: degrees and `n` (U03), the four-chord loop as stacks (U06.L01), the root bass (U08.L01). Not yet: the
 // minor pentatonic (U11.L02), blue notes (U11.L03), the 12-bar form (U11.L05). U11.L01 sits before U10.CP
@@ -86,7 +86,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U11.L01",
-  version: 3,
+  version: 4,
   title: "Five Notes, No Wrong Ones",
   objective: "I can write a melody on the major pentatonic, the major scale without 4 and 7.",
   key: { tonic: "C", mode: "major" },
@@ -477,7 +477,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Your tune is on the major scale, and its F and B rub against the Band's four-chord loop. Change its scale to the major pentatonic so every note fits. Then change numbers, rests and rhythm, and keep what you like. Done when every note is on C major pentatonic.",
+          "Your tune is on the major scale, and its F and B rub against the Band's four-chord loop. Change its scale to the major pentatonic, where no note clashes for long. Then change numbers, rests and rhythm, and keep what you like. Done when every note is on C major pentatonic.",
         skills: [{ skill: "S09", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
