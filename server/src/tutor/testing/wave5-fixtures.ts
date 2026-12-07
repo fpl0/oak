@@ -972,7 +972,6 @@ export const C5_FACTS: ReviewFacts = {
     rootOnChange: 1,
     approaches: {
       dominant: 2,
-      "diatonic-above": 1,
     },
     grooveLock: null,
   },
@@ -1170,7 +1169,6 @@ export const X2_ANALYSED: ReviewFacts = {
     rootOnChange: 1,
     approaches: {
       dominant: 2,
-      "diatonic-above": 1,
     },
     grooveLock: null,
   },

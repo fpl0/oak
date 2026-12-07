@@ -270,13 +270,12 @@ describe("bass roles and approach tones under major and minor chords, every root
         expect(tones["chromatic-below"].midi).toBe(target - 1);
         expect(tones["chromatic-above"].midi).toBe(target + 1);
         expect(tones.dominant.midi).toBe(target - 5);
-        // The scale steps below and above are in the key, one or two half steps away.
+        // The scale steps below and above are in the key, one or two half steps away, and a half step in the
+        // key is a diatonic step, not a chromatic one (E into F in C major).
         for (const k of ["diatonic-below", "diatonic-above"] as const) {
           const d = Math.abs(tones[k].midi - target);
           expect(d === 1 || d === 2).toBe(true);
-          expect(approachKind(tones[k].midi, next, key)).toBe(
-            d === 1 ? (k === "diatonic-below" ? "chromatic-below" : "chromatic-above") : k,
-          );
+          expect(approachKind(tones[k].midi, next, key)).toBe(k);
         }
       });
 });
@@ -316,6 +315,11 @@ describe("the theory CLI: Wave 5 ops", () => {
     expect(json("bass-role", "e2", "F", "--next-chord", "F", "--before", "--key", "C").role).toBe("approach");
     expect(json("bass-role", "g2", "C").role).toBe("fifth");
     expect(json("approach", "55", "C")["chromatic-below"]).toEqual({ midi: 54, name: "F#3" });
+    // C down to A skips B: a 3rd, no approach. E up to F is a half step inside C major: a diatonic step.
+    const intoAm = json("bass-role", "c2", "C", "--next-chord", "Am", "--before", "--key", "C:major");
+    expect(intoAm).toEqual({ role: "root", approach: null });
+    const intoF = json("bass-role", "e2", "C", "--next-chord", "F", "--before", "--key", "C:major");
+    expect(intoF.approach).toBe("diatonic-below");
     expect(json("dom7", "G7/B").dominantSeventh).toBe(true);
     expect(json("dom7", "Cmaj7").dominantSeventh).toBe(false);
     expect(json("dom7", "B2", "D3", "F3", "G3", "--bass", "B2").dominantSeventh).toBe(true);
