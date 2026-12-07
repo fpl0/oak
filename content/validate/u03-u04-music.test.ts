@@ -391,12 +391,40 @@ describe("intervals (U04)", () => {
     expect(intervalOf("C4", "E4").semitones).toBeLessThan(intervalOf("B3", "F4").semitones);
   });
 
-  test("U04.CP: C–E M3, D–A P5, F–B A4 (a tritone); degree 2 up to 6 is a 5th", () => {
+  test("U04.CP: C–E M3, D–A P5, F–B A4 (a tritone)", () => {
     expect(intervalOf("C4", "E4").name).toBe("M3");
     expect(intervalOf("D4", "A4").name).toBe("P5");
     expect(intervalOf("F4", "B4").name).toBe("A4");
-    const c = cpEx(U04CP, "count-the-distance") as Extract<Exercise, { kind: "fact" }>;
-    expect(c.correct.number).toBe(6 - 2 + 1);
+  });
+
+  test("U04.CP hear-the-pull: in C and in F one phrase blends, the other has the tritone closing in to a 3rd", async () => {
+    const all = cpEx(U04CP, "hear-the-pull") as Extract<Exercise, { kind: "all" }>;
+    // Each phrase card: its four pairs, lower note first, as half steps apart.
+    const pairsOf = async (code: string) => {
+      const m = await midis(code, 1);
+      return [0, 2, 4, 6].map((i): [number, number] => [m[i] as number, m[i + 1] as number]);
+    };
+    const checked: string[] = [];
+    for (const part of all.parts) {
+      if (part.kind !== "identify" || part.answer.ui !== "choice") continue;
+      const right = part.correct.choice?.[0];
+      for (const o of part.answer.options) {
+        const p = await pairsOf(o.audio as string);
+        const sizes = p.map(([lo, hi]) => hi - lo);
+        if (o.id === right) {
+          // A 5th, a 3rd, the tritone, a 3rd: the tritone's lower note steps up a half step and its upper note
+          // down a half step, into the 3rd.
+          expect([part.id, sizes]).toEqual([part.id, [7, 3, 6, 4]]);
+          const [[lo, hi], [nlo, nhi]] = [p[2] as [number, number], p[3] as [number, number]];
+          expect([nlo - lo, nhi - hi]).toEqual([1, -1]);
+        } else expect([part.id, sizes]).toEqual([part.id, [7, 3, 3, 4]]);
+      }
+      checked.push(part.id);
+    }
+    expect(checked).toEqual(["pull-in-c", "pull-in-f"]);
+    // The tritone of each key is degrees 7 and 4: B–F in C, E–B♭ in F.
+    expect(intervalOf("B3", "F4").semitones).toBe(6);
+    expect(intervalOf("E4", "Bb4").semitones).toBe(6);
   });
 
   test("U04.L04: a 4th above C E G E is F A C A, and a 3rd by degrees changes the shape", async () => {
