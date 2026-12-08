@@ -1703,6 +1703,33 @@ const chords: FamilyDef[] = [
     answer: "text",
     generator: "chord-spell",
   }),
+  // Review finding D-02: hand voice leading (U05.L07 S5) is written once, then only heard (fam.har.motion). Here
+  // Oak names three or four triads in a key and writes the first; the learner writes the rest as note lists, graded
+  // by S5's rule (gen/voicelead.ts). A concept family like "Read it": it is answered in code, so it needs no mic
+  // and no perceptual slot (contracts §7.4). The minor key's i iv V wait for its major V (U10.L06).
+  fam({
+    id: "fam.chd.voice-lead",
+    title: "Voice it by hand",
+    kind: "concept",
+    domain: "chord",
+    skills: "C05",
+    lesson: "U05.L07",
+    gates: { 3: "U10.L06" },
+    cats: [["major", "U05.L07"], ["minor", "U10.L06"], ...SPELLED_KEYS],
+    base: { ...base(-1, KEYS1, "≤4acc", [80, 100], "none"), lengths: [3] },
+    levels: [
+      { categories: ["major"] },
+      { categories: [], lengths: [4] },
+      { categories: ["minor"], lengths: [3, 4] },
+    ],
+    mastery: 2,
+    n: 3,
+    fastRt: 30000,
+    est: 45,
+    mix: null,
+    answer: "code",
+    generator: "chord-voice-lead",
+  }),
 ];
 
 // --- harmony ------------------------------------------------------------------------------------

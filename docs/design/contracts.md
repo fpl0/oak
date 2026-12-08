@@ -1849,6 +1849,7 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 | `deck.chd.triads` | F | U05.L02 (diminished and augmented U05.L03) | C02, C03 | — |
 | `deck.chd.symbols` | F | U05.L09 (U11.L04, U12.L01, U12.L03, J1.L02) | N05, J01 | — |
 | `fam.chd.inversion` | P | U05.L05 (L3 U12.L04) | C04 | harmony |
+| `fam.chd.voice-lead` | C | U05.L07: L1 three major-key triads (I IV V vi ii) after a given first chord · L2 four · L3 + the minor key's i iv V (gate U10.L06). Written as note lists, graded by U05.L07 S5's `voice-leading` rule | C05 | — |
 | `fam.har.rn` | C | U06.L02 (L3 U10.L04, the harmonic-minor V from U10.L06; L4 U12.L04; L5 U15.L02, U16.L01) | N06 | — |
 | `deck.har.rn` | F | U06.L02 | N06 | — |
 | `fam.har.function` | C/P | U06.L03 (L3 U10.L04; L4 U12.L04, applied chords from U15.L02) | H02 | harmony |
